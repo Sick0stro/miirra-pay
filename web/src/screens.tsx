@@ -203,10 +203,23 @@ export function TopUp() {
 export function ScanIban() {
   const { lang, go, showToast } = useApp();
   const t = makeT(lang);
+  const ar = lang === 'ar';
+  const [note, setNote] = useState('');
   const [detected, setDetected] = useState('');
   const [torch, setTorch] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
   const cam = useCamera();
   const sample = 'LY21 0009 0000 1234 5678 9012';
+  const runOcr = async () => {
+    setOcrBusy(true); setNote('');
+    try {
+      const txt = await ocrText(cam.ref.current);
+      const iban = parseIban(txt);
+      if (iban) { setDetected(iban); showToast(ar ? 'تم المسح' : 'IBAN detected'); }
+      else setNote(ar ? 'لم يتم العثور على آيبان — أدخل يدوياً' : 'No IBAN found — enter manually');
+    } catch { setNote(ar ? 'تعذّر المسح الضوئي' : 'OCR unavailable'); }
+    finally { setOcrBusy(false); }
+  };
   return (
     <ScreenHeader title={t('scanIbanCamera')} onBack={() => go('topup')}>
       <div className="relative mx-auto aspect-[3/4] w-full max-w-[320px] overflow-hidden rounded-3xl border border-white/25 bg-slate-900/70">
@@ -225,13 +238,14 @@ export function ScanIban() {
       </div>
 
       <div className="mt-4 flex gap-2">
-        <button onClick={() => { setDetected(sample); showToast(lang === 'ar' ? 'تم المسح' : 'IBAN detected'); }} className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-white/30 bg-white/10 py-2.5 text-[13px] font-semibold">
-          <Icon name="scan" className="h-4 w-4" /> {lang === 'ar' ? 'محاكاة المسح' : 'Simulate scan'}
+        <button onClick={runOcr} disabled={ocrBusy || cam.state !== 'on'} className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-white/30 bg-white/10 py-2.5 text-[13px] font-semibold disabled:opacity-50">
+          {ocrBusy ? <Spinner className="h-4 w-4" /> : <Icon name="scan" className="h-4 w-4" />} {ar ? 'مسح ضوئي' : 'Capture & OCR'}
         </button>
         <button disabled={!detected} onClick={() => { if (detected) { showToast(t('copied')); go('topup'); } }} className="pill-white flex-1 rounded-full py-2.5 text-[13px] font-bold disabled:opacity-50">
-          {lang === 'ar' ? 'تعبئة تلقائية' : 'Auto-fill'}
+          {ar ? 'تعبئة' : 'Auto-fill'}
         </button>
       </div>
+      {note && <div className="mt-2 text-center text-[12px] text-amber-100">{note}</div>}
       <Field label={lang === 'ar' ? 'أو الصق الآيبان يدوياً' : 'Or paste IBAN manually'}>
         <input value={detected} onChange={(e) => setDetected(e.target.value)} dir="ltr" placeholder="LY…"
           className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 font-mono text-[14px] outline-none placeholder:text-white/40" />
@@ -413,6 +427,17 @@ export function ScanQr() {
   const cam = useCamera();
   const simulate = () => { setDraftAmountMinor(toMinor(12.5)); showToast(lang === 'ar' ? 'تم قراءة الرمز' : 'QR read · 12.50 LYD'); go('recipient'); };
   const scan = async () => { await detectQr(cam.ref.current); simulate(); };
+  const autoRef = useRef(false);
+  useEffect(() => {
+    if (cam.state !== 'on' || mode !== 'scan') return;
+    let stop = false;
+    const id = setInterval(async () => {
+      if (stop || autoRef.current || !cam.ref.current) return;
+      const v = await detectQr(cam.ref.current);
+      if (v) { autoRef.current = true; simulate(); }
+    }, 600);
+    return () => { stop = true; clearInterval(id); };
+  }, [cam.state, mode]);
   return (
     <ScreenHeader title={t('qr')} onBack={() => go('keypad')}>
       <div className="mb-4 grid grid-cols-2 gap-2 rounded-full bg-white/10 p-1 backdrop-blur">
@@ -693,6 +718,24 @@ async function detectQr(video: HTMLVideoElement | null): Promise<string | null> 
     const codes = await bd.detect(video);
     return codes?.[0]?.rawValue ?? null;
   } catch { return null; }
+}
+
+// Real OCR (Tesseract.js, lazy-loaded so it never bloats the main bundle).
+async function ocrText(video: HTMLVideoElement | null): Promise<string> {
+  if (!video) return '';
+  const T = await import('tesseract.js');
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const { data } = await T.recognize(canvas, 'eng');
+  return data.text || '';
+}
+/** Extract an IBAN (LY…) from noisy OCR text. */
+function parseIban(text: string): string | null {
+  const clean = text.toUpperCase().replace(/[^A-Z0-9 ]/g, ' ');
+  const m = clean.match(/LY\d{2}(?: ?[A-Z0-9]{4}){2,}(?: ?[A-Z0-9]{1,4})?/);
+  return m ? m[0].replace(/ /g, '') : null;
 }
 
 // ── 15. Verify identity (Didit KYC/KYB) ──────────────────────────────────────
