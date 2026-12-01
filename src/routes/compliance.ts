@@ -97,5 +97,7 @@ complianceRoute.get('/reconciliation', requireAuth, async (c) => {
   }
   const tb = createLedgerClient({ baseUrl: c.env.LEDGER_BRIDGE_URL!, token: c.env.LEDGER_BRIDGE_TOKEN ?? '', mode: 'http' });
   const res = await reconcileLedger({ tb, userAccountIds: ids });
-  return c.json(res, res.ok ? 200 : 500);
+  // Coerce any bigint fields to decimal strings so the response is JSON-safe.
+  const safe = JSON.parse(JSON.stringify(res, (_k, v) => (typeof v === 'bigint' ? v.toString(10) : v)));
+  return c.json(safe, res.ok ? 200 : 500);
 });
