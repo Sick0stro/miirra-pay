@@ -711,25 +711,51 @@ function useCamera() {
   return { ref, state };
 }
 async function detectQr(video: HTMLVideoElement | null): Promise<string | null> {
+  if (!video) return null;
+  // 1) Native BarcodeDetector (Chromium/Android).
   const BD = (window as any).BarcodeDetector;
-  if (!BD || !video) return null;
-  try {
-    const bd = new BD({ formats: ['qr_code'] });
-    const codes = await bd.detect(video);
-    return codes?.[0]?.rawValue ?? null;
-  } catch { return null; }
+  if (BD) {
+    try {
+      const bd = new BD({ formats: ['qr_code'] });
+      const codes = await bd.detect(video);
+      if (codes?.[0]?.rawValue) return codes[0].rawValue;
+    } catch { /* fall through */ }
+  }
+  // 2) jsQR fallback (iOS Safari has no BarcodeDetector).
+  if (video.videoWidth) {
+    try {
+      const jsQR = (await import('jsqr')).default;
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(video, 0, 0);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(img.data, img.width, img.height);
+      if (code?.data) return code.data;
+    } catch { /* ignore */ }
+  }
+  return null;
 }
 
-// Real OCR (Tesseract.js, lazy-loaded so it never bloats the main bundle).
+// Real OCR (Tesseract.js, lazy-loaded; worker + core + lang hosted locally).
 async function ocrText(video: HTMLVideoElement | null): Promise<string> {
   if (!video) return '';
-  const T = await import('tesseract.js');
+  const { createWorker } = await import('tesseract.js');
   const canvas = document.createElement('canvas');
   canvas.width = video.videoWidth || 640;
   canvas.height = video.videoHeight || 480;
   canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
-  const { data } = await T.recognize(canvas, 'eng');
-  return data.text || '';
+  const worker = await createWorker('eng', 1, {
+    workerPath: '/tesseract/worker.min.js',
+    corePath: '/tesseract/',
+    langPath: '/tesseract/lang',
+  });
+  try {
+    const { data } = await worker.recognize(canvas);
+    return data.text || '';
+  } finally {
+    await worker.terminate();
+  }
 }
 /** Extract an IBAN (LY…) from noisy OCR text. */
 function parseIban(text: string): string | null {
