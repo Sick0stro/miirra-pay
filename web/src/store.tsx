@@ -8,7 +8,7 @@ export type Tab = 'card' | 'pay' | 'activity';
 export type Route =
   | 'home' | 'topup' | 'scanIban' | 'manageCard' | 'keypad'
   | 'scanQr' | 'recipient' | 'review' | 'biometric' | 'confirm'
-  | 'receipt' | 'checkout' | 'withdraw' | 'request';
+  | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify';
 
 export type FlowStep = 'idle' | 'review' | 'biometric' | 'settling' | 'done';
 export interface Flow {
@@ -83,7 +83,7 @@ const EMPTY_FLOW: Flow = { step: 'idle', amountMinor: 0, recipient: { name: '' }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>((localStorage.getItem('mp_lang') as Lang) || 'en');
-  const [authed, setAuthed] = useState(isAuthed());
+  const [authed, setAuthed] = useState(() => isAuthed() && localStorage.getItem('mp_clerk') !== '1');
   const [balance, setBalance] = useState<Balance | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [rails, setRails] = useState<Rail[]>([]);
@@ -117,8 +117,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBalance(b);
       setActivity(a.activity || []);
     } catch (e) {
-      // 401/403 → drop back to the gate.
-      setAuthed(false);
+      // In Clerk mode a 401 just means the short-lived token expired; the Clerk
+      // gate re-mints a fresh one, so don't drop the session here (that caused
+      // the refresh flash/leak). In token/dev mode a 401 is a real sign-out.
+      if (localStorage.getItem('mp_clerk') !== '1') setAuthed(false);
     } finally {
       setLoading(false);
     }

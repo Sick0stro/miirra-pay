@@ -115,6 +115,9 @@ export const api = {
   balance: () => req<Balance>('GET', '/api/wallets/balance'),
   activity: (limit = 50) => req<{ activity: Activity[] }>('GET', `/api/wallets/activity?limit=${limit}`),
   rails: () => req<{ rails: Rail[] }>('GET', '/api/topups/rails'),
+  kyc: () => req<{ verified: boolean; tier: string; level: string }>('GET', '/api/wallets/kyc'),
+  verificationSession: (p: { vendorId?: string; branchId?: string }) =>
+    req<{ id?: string; sessionId?: string; diditSessionId?: string; url?: string; status?: string }>('POST', '/api/verifications/didit/session', p),
   transfer: (p: { idempotencyKey: string; receiver: { userId?: string; raw?: string }; amountMinor: number; note?: string }) =>
     req<{ id: string; status: string; amountMinor: number }>('POST', '/api/wallets/transfer', { tier: 'EDD', diditSessionId: 'dev-biometric-approved', ...p }),
   topup: (p: { idempotencyKey: string; amountMinor: number; rail: string }) =>

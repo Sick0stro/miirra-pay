@@ -57,6 +57,12 @@ export function CardHome() {
         </button>
       </div>
 
+      {balance?.kyc && !balance.kyc.verified && (
+        <button onClick={() => go('verify')} className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-amber-200/50 bg-amber-300/20 py-2.5 text-[13px] font-semibold backdrop-blur">
+          <Icon name="face" className="h-4 w-4" /> {lang === 'ar' ? 'تحقق من الهوية (KYC)' : 'Verify identity (KYC)'}
+        </button>
+      )}
+
       {/* Activity — the single unified feed (no separate Activity page) */}
       <div className="mt-6">
         <div className="mb-2 px-1 text-[13px] font-semibold text-white/80">{t('activity')}</div>
@@ -687,6 +693,67 @@ async function detectQr(video: HTMLVideoElement | null): Promise<string | null> 
     const codes = await bd.detect(video);
     return codes?.[0]?.rawValue ?? null;
   } catch { return null; }
+}
+
+// ── 15. Verify identity (Didit KYC/KYB) ──────────────────────────────────────
+export function VerifyScreen() {
+  const { lang, go, userId, balance, refresh, showToast } = useApp();
+  const t = makeT(lang);
+  const ar = lang === 'ar';
+  const [busy, setBusy] = useState(false);
+  const [session, setSession] = useState<{ id?: string; url?: string } | null>(null);
+  const [note, setNote] = useState('');
+  const verified = !!balance?.kyc?.verified;
+
+  const start = async () => {
+    setBusy(true); setNote('');
+    try {
+      const s = await api.verificationSession({ vendorId: userId || 'miirra-user' });
+      setSession({ id: s.id || s.sessionId || s.diditSessionId, url: s.url });
+      if (!s.id && !s.sessionId && !s.diditSessionId) {
+        setNote(ar ? 'لم يتم إرجاع جلسة تحقق.' : 'No verification session returned.');
+      }
+    } catch (e: any) {
+      // No Didit workflow/key configured yet → clean, non-blocking message.
+      setNote(e.message || t('errGeneric'));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <ScreenHeader title={ar ? 'التحقق من الهوية' : 'Verify identity'} onBack={() => go('home')}>
+      <div className="rounded-3xl glass p-6 text-center">
+        <div className={`mx-auto mb-3 grid h-20 w-20 place-items-center rounded-full ${verified ? 'bg-emerald-400/25 text-emerald-50' : 'bg-white/15'}`}>
+          <Icon name={verified ? 'check' : 'face'} className="h-10 w-10" />
+        </div>
+        <div className="text-[16px] font-bold">{verified ? (ar ? 'تم التحقق' : 'Verified') : (ar ? 'غير متحقق' : 'Not verified')}</div>
+        <p className="mt-1 text-[13px] text-white/70">
+          {ar ? 'أكمل التحقق لرفع حد 299 د.ل لكل 24 ساعة.' : 'Complete verification to lift the 299 LYD / 24h limit.'}
+        </p>
+      </div>
+
+      {!verified && (
+        <>
+          <button onClick={start} disabled={busy} className="pill-white mt-4 flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-[15px] font-bold disabled:opacity-60">
+            {busy && <Spinner className="h-4 w-4" />} {ar ? 'بدء التحقق (Didit)' : 'Start verification (Didit)'}
+          </button>
+          {session?.id && (
+            <div className="mt-3 rounded-2xl bg-white/10 p-4 text-[13px]">
+              <div className="text-white/70">{ar ? 'جلسة التحقق' : 'Verification session'}</div>
+              <div className="mt-1 truncate font-mono" dir="ltr">{session.id}</div>
+              {session.url && <a href={session.url} target="_blank" className="mt-2 inline-block font-semibold underline">{ar ? 'فتح رابط التحقق' : 'Open verification link'}</a>}
+              <button onClick={async () => { await refresh(); showToast(t('refresh')); }} className="mt-3 w-full rounded-full border border-white/40 bg-white/10 py-2 text-[13px] font-semibold">
+                {ar ? 'تحديث الحالة' : 'Refresh status'}
+              </button>
+            </div>
+          )}
+          {note && <div className="mt-3 rounded-xl bg-amber-300/20 px-3 py-2 text-[13px] text-amber-50">{note}</div>}
+        </>
+      )}
+      {verified && (
+        <button onClick={() => go('home')} className="pill-white mt-5 w-full rounded-full py-3.5 text-[15px] font-bold">{t('done')}</button>
+      )}
+    </ScreenHeader>
+  );
 }
 
 // ── shared bits ──────────────────────────────────────────────────────────────
