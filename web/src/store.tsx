@@ -73,6 +73,7 @@ interface AppState {
   setDraftAmountMinor: (n: number) => void;
 
   userName: string;
+  userId: string;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -96,6 +97,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [draftAmountMinor, setDraftAmountMinor] = useState(0);
   const [userName, setUserName] = useState('Miirra user');
+  const [userId, setUserId] = useState('');
   const toastTimer = useRef<number | undefined>(undefined);
 
   const setLang = (l: Lang) => { setLangState(l); localStorage.setItem('mp_lang', l); };
@@ -127,6 +129,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuth(token, devUser);
     const me = await api.me(); // throws on bad creds
     setUserName(me.name || me.email || 'Miirra user');
+    setUserId(me.id);
     setAuthed(true);
   };
   const signOut = () => { setAuth('', ''); setAuthed(false); setBalance(null); setActivity([]); };
@@ -204,8 +207,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     flow, initiatePayment, completeSwipe, confirmBiometric, cancelFlow, lastReceipt, openReceipt,
     toast, showToast,
     draftAmountMinor, setDraftAmountMinor,
-    userName,
-  }), [lang, authed, balance, activity, rails, loading, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName]);
+    userName, userId,
+  }), [lang, authed, balance, activity, rails, loading, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

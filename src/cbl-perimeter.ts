@@ -42,9 +42,11 @@ export function cblModeFromEnv(env: {
  * authed user in sandbox" (dev convenience) — production MUST set it.
  */
 export function requireCblPerimeter(params: {
-  env: { CBL_LICENSE_ACTIVE?: string; CBL_SANDBOX_MODE?: string; CBL_SANDBOX_USER_IDS?: string };
+  env: { CBL_LICENSE_ACTIVE?: string; CBL_SANDBOX_MODE?: string; CBL_SANDBOX_USER_IDS?: string; DEMO_MODE?: string };
   userId: string;
 }): { mode: CblMode } {
+  // Demo mode: any authenticated account may transact (real ledger, pre-funded).
+  if (params.env.DEMO_MODE === '1') return { mode: 'sandbox' };
   const mode = cblModeFromEnv(params.env);
   if (mode === 'licensed') return { mode };
   if (mode === 'sandbox') {

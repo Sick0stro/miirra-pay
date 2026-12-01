@@ -20,6 +20,7 @@ import { requireCblPerimeter } from '../cbl-perimeter';
 import { screen as amlScreen } from '../aml';
 import { appendAudit } from '../audit';
 import { checkP2pTransfer, type KycTier } from '../risk-policy';
+import { maybeDemoFund } from '../demo';
 import { uuid } from '../ids';
 import { parse } from '../validate';
 
@@ -93,6 +94,10 @@ export const walletsRoute = new Hono<AppEnv>();
 walletsRoute.get('/balance', requireAuth, async (c) => {
   const user = userOf(c);
   const db = getDb(c.env.DATABASE_URL);
+
+  // Demo mode: pre-fund the account once (100 LYD) before reporting a balance.
+  await maybeDemoFund(c.env as never, user.id);
+
   const accountId = accountIdFor('user', user.id);
   const accountIdStr = accountId.toString();
 

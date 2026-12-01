@@ -74,6 +74,9 @@ export type AppEnv = {
     /** The CBL-approved Libya region (e.g. 'ly-tripoli'); refuses off-shore. */
     CBL_APPROVED_REGION?: string;
 
+    /** '1' = demo mode: any account transacts on the real ledger, pre-funded. */
+    DEMO_MODE?: string;
+
     // ── Static assets (the React SPA in web/dist) ──────────────────────────
     /** Cloudflare ASSETS binding — serves the built Miirra Pay SPA. */
     ASSETS: Fetcher;

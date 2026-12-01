@@ -111,7 +111,11 @@ export class LedgerService {
       id,
       ledger: LEDGER_LYD,
       code,
-      flags: AccountFlags.debits_must_not_exceed_credits | AccountFlags.credits_must_not_exceed_debits | AccountFlags.history,
+      // A wallet may hold a positive balance but must never go negative:
+      // only `debits_must_not_exceed_credits` (setting BOTH this and
+    // `credits_must_not_exceed_debits` is contradictory and TigerBeetle
+    // rejects the account, so it would never be created).
+      flags: AccountFlags.debits_must_not_exceed_credits | AccountFlags.history,
       userData128: null,
       userData64: null,
     };

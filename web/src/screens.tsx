@@ -9,10 +9,10 @@ const DEPOSIT_IBAN = 'LY00 0000 0000 0000 0000 0000'; // platform receiving IBAN
 
 // ── 1. Card home ─────────────────────────────────────────────────────────────
 export function CardHome() {
-  const { lang, balance, cardTier, frozen, setFrozen, go, userName, activity, openReceipt } = useApp();
+  const { lang, balance, cardTier, frozen, setFrozen, go, userName, userId, activity, openReceipt } = useApp();
   const t = makeT(lang);
   const avail = balance?.availableMinor ?? 0;
-  const qrValue = `miirra-pay:/@${userName}`;
+  const qrValue = `miirra-pay:/@${userId || userName}`;
   const recent = activity;
   return (
     <div className="px-1 pb-28">
@@ -629,10 +629,10 @@ export function Checkout() {
 
 // ── 14. Request money ────────────────────────────────────────────────────────
 export function RequestScreen() {
-  const { lang, go, userName, showToast } = useApp();
+  const { lang, go, userName, userId, showToast } = useApp();
   const t = makeT(lang);
   const [amount, setAmount] = useState('');
-  const link = `miirra-pay:/@${userName}`;
+  const link = `miirra-pay:/@${userId || userName}`;
   return (
     <ScreenHeader title={t('requestTitle')} onBack={() => go('home')}>
       <div className="rounded-3xl glass p-6 text-center">
