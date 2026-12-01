@@ -49,7 +49,7 @@ function Gate() {
 }
 
 function Shell() {
-  const { lang, setLang, tab, setTab, route, go } = useApp();
+  const { lang, setLang, tab, setTab, route, go, demo } = useApp();
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -80,6 +80,13 @@ function Shell() {
   const showBar = route === 'home';
   return (
     <div className="mx-auto min-h-full max-w-[460px] px-4">
+      {demo && (
+        <div className="flex justify-center pt-[calc(8px+env(safe-area-inset-top))]">
+          <span className="rounded-full border border-white/40 bg-white/15 px-3 py-1 text-[10px] font-bold tracking-widest backdrop-blur">
+            DEMO · 100 LYD PRE-FUNDED
+          </span>
+        </div>
+      )}
       <TopBar />
       <div key={route + tab} className="fade-in">{screen}</div>
       {showBar && <BottomBar tab={tab} setTab={(t) => { setTab(t); go('home'); }} lang={lang} onPay={() => { setTab('pay'); go('home'); }} />}

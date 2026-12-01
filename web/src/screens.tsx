@@ -9,7 +9,7 @@ const DEPOSIT_IBAN = 'LY00 0000 0000 0000 0000 0000'; // platform receiving IBAN
 
 // ── 1. Card home ─────────────────────────────────────────────────────────────
 export function CardHome() {
-  const { lang, balance, cardTier, frozen, setFrozen, go, userName, userId, activity, openReceipt } = useApp();
+  const { lang, balance, cardTier, frozen, setFrozen, go, userName, userId, activity, openReceipt, demo } = useApp();
   const t = makeT(lang);
   const avail = balance?.availableMinor ?? 0;
   const qrValue = `miirra-pay:/@${userId || userName}`;
@@ -28,9 +28,15 @@ export function CardHome() {
       </div>
 
       <div className="mb-4 grid grid-cols-2 gap-3">
-        <button onClick={() => go('topup')} className="pill-white flex items-center justify-center gap-2 rounded-full py-3.5 text-[15px] font-bold active:scale-[.99]">
-          <Icon name="plus" className="h-5 w-5" /> {t('addCash')}
-        </button>
+        {!demo ? (
+          <button onClick={() => go('topup')} className="pill-white flex items-center justify-center gap-2 rounded-full py-3.5 text-[15px] font-bold active:scale-[.99]">
+            <Icon name="plus" className="h-5 w-5" /> {t('addCash')}
+          </button>
+        ) : (
+          <div className="flex items-center justify-center gap-2 rounded-full border border-white/30 bg-white/10 py-3.5 text-[13px] font-semibold backdrop-blur">
+            <Icon name="lock" className="h-4 w-4" /> {lang === 'ar' ? 'مدعوم مسبقاً' : 'Pre-funded'}
+          </div>
+        )}
         <button onClick={() => go('withdraw')} className="flex items-center justify-center gap-2 rounded-full border border-white/40 bg-white/10 py-3.5 text-[15px] font-semibold backdrop-blur active:scale-[.99]">
           <Icon name="up" className="h-5 w-5" /> {t('cashOut')}
         </button>

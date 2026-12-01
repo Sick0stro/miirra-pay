@@ -32,6 +32,7 @@ export interface Balance {
   pendingMinor: number;
   source: 'tigerbeetle' | 'database_projection';
   mismatch: boolean | null;
+  kyc?: { verified: boolean; tier: string; level: 'unverified' | 'sdd' | 'cdd' | 'edd' };
 }
 export interface Rail {
   id: string;
@@ -110,6 +111,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const api = {
   me: () => req<{ id: string; name: string | null; email: string | null }>('GET', '/v1/me'),
+  health: () => req<{ ok: boolean; demo?: boolean }>('GET', '/health'),
   balance: () => req<Balance>('GET', '/api/wallets/balance'),
   activity: (limit = 50) => req<{ activity: Activity[] }>('GET', `/api/wallets/activity?limit=${limit}`),
   rails: () => req<{ rails: Rail[] }>('GET', '/api/topups/rails'),

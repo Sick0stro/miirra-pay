@@ -11,6 +11,7 @@ import { needsFaceVerification, withinPerTransferCap, formatLyd, lydToRailString
 import { requireCblPerimeter } from '../cbl-perimeter';
 import { appendAudit } from '../audit';
 import { checkWithdrawal, type KycTier } from '../risk-policy';
+import { requireKycForOutflow } from '../kyc';
 import { lypayFromEnv, type LypayTransaction } from '../lypay';
 import { uuid } from '../ids';
 import { parse } from '../validate';
@@ -105,6 +106,8 @@ withdrawalsRoute.post('/initiate', requireAuth, async (c) => {
   if (!tierCheck.ok) {
     throw badRequest(tierCheck.reason, tierCheck.code);
   }
+  // Tiered KYC gate: >299 LYD / 24h requires a verified (Didit) user.
+  await requireKycForOutflow(db, user.id, body.amountMinor + body.feeMinor);
   // DEV ONLY: see wallets.ts — a simulated biometric stands in for Didit locally.
   const devBiometric = c.env.AUTH_DEV_MODE === '1' && body.diditSessionId === 'dev-biometric-approved';
   if (needsFaceVerification(body.amountMinor) && !devBiometric) {

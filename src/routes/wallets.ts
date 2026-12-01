@@ -21,6 +21,7 @@ import { screen as amlScreen } from '../aml';
 import { appendAudit } from '../audit';
 import { checkP2pTransfer, type KycTier } from '../risk-policy';
 import { maybeDemoFund } from '../demo';
+import { requireKycForOutflow, kycStatus } from '../kyc';
 import { uuid } from '../ids';
 import { parse } from '../validate';
 
@@ -138,6 +139,7 @@ walletsRoute.get('/balance', requireAuth, async (c) => {
   const availableMinor = ledgerAvailable ?? projectedAvailable;
   const pendingMinor = ledgerPending ?? projectedPending;
   const limits = railLimitsFromEnv(c.env);
+  const kyc = await kycStatus(db, user.id);
 
   return c.json({
     currency: 'LYD',
@@ -148,12 +150,20 @@ walletsRoute.get('/balance', requireAuth, async (c) => {
     /** Present only when both sources were readable and they disagree. */
     mismatch: ledgerAvailable === null ? null : ledgerAvailable !== projectedAvailable,
     projectedAvailableMinor: projectedAvailable,
+    kyc,
     limits: {
       perTransferMinor: Number(limits.perTransferMinor),
       dailyMinor: Number(limits.dailyMinor),
       faceVerifyThresholdMinor: FACE_VERIFY_THRESHOLD_MINOR,
     },
   });
+});
+
+// ── GET /api/wallets/kyc ──────────────────────────────────────────────────────
+walletsRoute.get('/kyc', requireAuth, async (c) => {
+  const user = userOf(c);
+  const db = getDb(c.env.DATABASE_URL);
+  return c.json(await kycStatus(db, user.id));
 });
 
 // ── GET /api/wallets/activity ─────────────────────────────────────────────────
@@ -414,6 +424,9 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
   if (!tierCheck.ok) {
     throw badRequest(tierCheck.reason, tierCheck.code);
   }
+
+  // Tiered KYC gate: >299 LYD / 24h requires a verified (Didit) user.
+  await requireKycForOutflow(db, user.id, body.amountMinor + body.feeMinor);
 
   // Daily cumulative outflow (sum of this user's completed outbound today).
   const dayStart = startOfUtcDay(now);

@@ -53,8 +53,9 @@ healthRoute.get('/health', async (c) => {
   }
 
   const ok = checks.neon?.ok === true && checks.ledger?.ok === true;
+  const demo = (c.env as { DEMO_MODE?: string }).DEMO_MODE === '1';
   return c.json(
-    { ok, service: 'miirra-pay', ts: Date.now(), uptimeMs: Date.now() - started, checks },
+    { ok, service: 'miirra-pay', ts: Date.now(), uptimeMs: Date.now() - started, demo, checks },
     ok ? 200 : 503,
   );
 });

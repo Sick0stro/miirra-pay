@@ -74,6 +74,7 @@ interface AppState {
 
   userName: string;
   userId: string;
+  demo: boolean;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -98,6 +99,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [draftAmountMinor, setDraftAmountMinor] = useState(0);
   const [userName, setUserName] = useState('Miirra user');
   const [userId, setUserId] = useState('');
+  const [demo, setDemo] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const setLang = (l: Lang) => { setLangState(l); localStorage.setItem('mp_lang', l); };
@@ -123,6 +125,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => { api.rails().then((r) => setRails(r.rails || [])).catch(() => {}); }, []);
+  useEffect(() => { api.health().then((h) => setDemo(!!h.demo)).catch(() => {}); }, []);
   useEffect(() => { if (authed) refresh(); }, [authed, refresh]);
 
   const signIn = async (token: string, devUser: string) => {
@@ -207,8 +210,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     flow, initiatePayment, completeSwipe, confirmBiometric, cancelFlow, lastReceipt, openReceipt,
     toast, showToast,
     draftAmountMinor, setDraftAmountMinor,
-    userName, userId,
-  }), [lang, authed, balance, activity, rails, loading, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId]);
+    userName, userId, demo,
+  }), [lang, authed, balance, activity, rails, loading, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId, demo]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
