@@ -45,7 +45,7 @@ const PORT = Number(process.env.BRIDGE_PORT ?? 8788);
 const TOKEN = process.env.BRIDGE_TOKEN ?? 'dev-bridge-token';
 
 // The single TigerBeetle client for the process lifetime.
-const client = createClient({ cluster_id: 0n, replica_addresses: [ADDRESS] });
+const client = createClient({ cluster_id: 0n, replica_addresses: ADDRESS });
 
 // ── wire helpers ─────────────────────────────────────────────────────────────
 const parseId = (s) => BigInt(s);
@@ -57,8 +57,17 @@ function deserializeAccount(a) {
     ledger: a.ledger,
     code: a.code,
     flags: a.flags | AccountFlags.history,
-    userData128: a.userData128 ? parseId(a.userData128) : undefined,
-    userData64: a.userData64 ?? undefined,
+    user_data_128: a.userData128 ? parseId(a.userData128) : 0n,
+    user_data_64: BigInt(a.userData64 ?? 0),
+    user_data_32: 0,
+    reserved: 0,
+    timestamp: 0n,
+    history: a.history ?? 0,
+    // The native addon requires the full Account struct; new accounts start at 0.
+    debits_pending: 0n,
+    credits_pending: 0n,
+    debits_posted: 0n,
+    credits_posted: 0n,
   };
 }
 
@@ -69,9 +78,19 @@ function deserializeTransfer(t) {
     credit_account_id: parseId(t.credit_account_id),
     amount: parseId(t.amount),
     pending_id: parseId(t.pending_id ?? '0'),
+    balancing_account_id: parseId(t.balancing_account_id ?? '0'),
+    // TigerBeetle 0.18: `timeout` is a u32 (0 = no pending timeout) and
+    // `timestamp` is u64. The worker's timeout_date (ns) is not used here.
+    timeout: 0,
+    timestamp: 0n,
     flags: t.flags,
     ledger: t.ledger,
     code: t.code,
+    user_data_128: t.userData128 ? parseId(t.userData128) : 0n,
+    user_data_64: BigInt(t.userData64 ?? 0),
+    user_data_32: 0,
+    reserved: 0,
+    timestamp: 0n,
   };
 }
 
@@ -111,13 +130,25 @@ const CREATE_ERROR_NAMES = {
   26: 'invalid_update',
 };
 
+// The native addon may report per-item results as a number code, null, or an
+// object; normalise all of them to either null (success) or an error name.
+function itemError(e) {
+  if (e == null) return null;
+  if (typeof e === 'number') return e === 0 ? null : errorName(e);
+  if (typeof e === 'object') {
+    const c = e.error ?? e.code ?? 0;
+    return c ? errorName(c) : null;
+  }
+  return null;
+}
+
 async function createAccounts(body) {
   const accounts = (body.accounts ?? []).map(deserializeAccount);
   if (accounts.length === 0) return [];
   const errors = await client.createAccounts(accounts);
   return accounts.map((a, index) => ({
     id: idStr(a.id),
-    error: index in errors ? errorName(errors[index]) : null,
+    error: itemError(errors?.[index]),
     index,
   }));
 }
@@ -128,7 +159,7 @@ async function createTransfers(body) {
   const errors = await client.createTransfers(transfers);
   return transfers.map((t, index) => ({
     id: idStr(t.id),
-    error: index in errors ? errorName(errors[index]) : null,
+    error: itemError(errors?.[index]),
     index,
   }));
 }

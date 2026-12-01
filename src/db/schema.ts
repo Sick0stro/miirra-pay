@@ -537,3 +537,64 @@ export const consentRecords = schema.table(
   },
   (t) => [index('consent_records_user_idx').on(t.userId, t.purpose)],
 );
+
+// ── Wallet transactions (queryable per-account mirror of the ledger) ──────────
+// TigerBeetle is the ledger of record, but you can't scan it for history on
+// every request. Every posted/pending movement is ALSO written here, one row
+// per account per transaction (sender = out, receiver = in), so the activity
+// feed and statements are a cheap Neon query. `pending` rows flip to
+// `pending=false` when the two-phase chain posts/voids.
+
+export const walletTransactions = schema.table(
+  'wallet_transactions',
+  {
+    id: uuid('id').primaryKey(),
+    /** u128 decimal string of the account this row is for. */
+    accountId: text('account_id').notNull(),
+    userId: text('user_id').notNull(),
+    /** The payment_transactions id this movement belongs to. */
+    transactionId: uuid('transaction_id').notNull(),
+    direction: text('direction').$type<'in' | 'out'>().notNull(),
+    amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    feeMinor: bigint('fee_minor', { mode: 'number' }).notNull().default(0),
+    status: text('status').notNull(),
+    pending: boolean('pending').notNull().default(false),
+    counterpartyUserId: text('counterparty_user_id'),
+    /** Client idempotency reference (for receipts). */
+    reference: text('reference'),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [
+    index('wallet_tx_user_idx').on(t.userId, t.createdAt),
+    index('wallet_tx_account_idx').on(t.accountId),
+    // One row per (transaction, account) — idempotent mirror writes.
+    uniqueIndex('wallet_tx_idem_uq').on(t.transactionId, t.accountId),
+  ],
+);
+
+// ── KYC documents per wallet (stored in Neon, not only at the provider) ───────
+// Didit/KYB verification records + the document references/metadata live here so
+// compliance can query them without calling the external provider.
+
+export const walletKycDocuments = schema.table(
+  'wallet_kyc_documents',
+  {
+    id: uuid('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    /** id_card | passport | license | selfie | proof_of_address */
+    docType: text('doc_type').notNull(),
+    /** pending | approved | rejected */
+    status: text('status').$type<'pending' | 'approved' | 'rejected'>().notNull().default('pending'),
+    diditSessionId: text('didit_session_id'),
+    /** Storage reference / document id at the provider. */
+    documentRef: text('document_ref'),
+    /** JSON metadata (document number, issuer, expiry, etc.). */
+    metadata: text('metadata'),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [
+    index('kyc_user_idx').on(t.userId),
+    uniqueIndex('kyc_session_uq').on(t.diditSessionId),
+  ],
+);

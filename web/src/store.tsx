@@ -8,7 +8,7 @@ export type Tab = 'card' | 'pay' | 'activity';
 export type Route =
   | 'home' | 'topup' | 'scanIban' | 'manageCard' | 'keypad'
   | 'scanQr' | 'recipient' | 'review' | 'biometric' | 'confirm'
-  | 'receipt' | 'checkout' | 'withdraw';
+  | 'receipt' | 'checkout' | 'withdraw' | 'request';
 
 export type FlowStep = 'idle' | 'review' | 'biometric' | 'settling' | 'done';
 export interface Flow {

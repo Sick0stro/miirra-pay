@@ -206,6 +206,13 @@ export const STR: Dict = {
   gateSub: { en: 'Sign in to open your LYD wallet.', ar: 'سجّل الدخول لفتح محفظتك بالدينار الليبي.' },
   noActivity: { en: 'No activity yet', ar: 'لا يوجد نشاط بعد' },
   today: { en: 'Today', ar: 'اليوم' },
+  requestTitle: { en: 'Request money', ar: 'طلب أموال' },
+  requestSub: { en: 'Share your QR or link to get paid', ar: 'شارك رمزك أو الرابط لتستلم' },
+  copyLink: { en: 'Copy link', ar: 'نسخ الرابط' },
+  payAtStore: { en: 'Pay at a store', ar: 'الدفع في متجر' },
+  cameraDenied: { en: 'Camera unavailable — use manual entry', ar: 'الكاميرا غير متاحة — أدخل يدوياً' },
+  pointCamera: { en: 'Point the camera at a code', ar: 'وجّه الكاميرا إلى الرمز' },
+  requestAmount: { en: 'Amount to request (optional)', ar: 'المبلغ المطلوب (اختياري)' },
 };
 
 export function makeT(lang: Lang) {

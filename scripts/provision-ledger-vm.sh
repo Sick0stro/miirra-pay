@@ -19,7 +19,7 @@ APP_DIR=/opt/miirra-pay
 echo "==> installing base packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y curl tar git build-essential python3 ca-certificates openssl
+apt-get install -y curl tar unzip git build-essential python3 ca-certificates openssl
 
 echo "==> installing Node.js 22 (if missing)"
 if ! command -v node >/dev/null || [ "$(node -v 2>/dev/null | cut -c2-3)" != "22" ]; then
@@ -30,17 +30,18 @@ fi
 echo "==> downloading TigerBeetle (${TB_VERSION})"
 mkdir -p "$TB_DIR" "$TB_DATA"
 TB_URL=$(curl -fsSL "https://api.github.com/repos/tigerbeetle/tigerbeetle/releases/${TB_VERSION}" \
-  | grep -o '"browser_download_url": *"[^"]*x86_64-linux[^"]*"' | head -1 | grep -o 'https[^"]*')
-[ -n "${TB_URL}" ] || { echo "could not find TigerBeetle linux tarball"; exit 1; }
-curl -fsSL "$TB_URL" -o /tmp/tb.tar.gz
-tar -xzf /tmp/tb.tar.gz -C "$TB_DIR" --strip-components=0
+  | grep -o 'https[^"]*tigerbeetle-x86_64-linux\.zip' | head -1)
+[ -n "${TB_URL}" ] || { echo "could not find TigerBeetle linux zip"; exit 1; }
+curl -fsSL "$TB_URL" -o /tmp/tb.zip
+unzip -o /tmp/tb.zip -d "$TB_DIR" >/dev/null
 TB_BIN=$(find "$TB_DIR" -name tigerbeetle -type f | head -1)
+[ -n "${TB_BIN}" ] || { echo "tigerbeetle binary not found in zip"; exit 1; }
 chmod +x "$TB_BIN"
 ln -sf "$TB_BIN" /usr/local/bin/tigerbeetle
 echo "    tigerbeetle -> $($TB_BIN --version 2>/dev/null || echo installed)"
 
 echo "==> formatting the cluster (single replica, cluster-id 0)"
-tigerbeetle format --cluster-id=0 --replica-count=1 --replica=0 "$TB_DATA/0.tigerbeetle"
+tigerbeetle format --cluster=0 --replica-count=1 --replica=0 "$TB_DATA/0.tigerbeetle"
 
 echo "==> writing systemd unit: tigerbeetle"
 cat >/etc/systemd/system/tigerbeetle.service <<EOF
@@ -48,7 +49,7 @@ cat >/etc/systemd/system/tigerbeetle.service <<EOF
 Description=TigerBeetle (Miirra Pay ledger)
 After=network.target
 [Service]
-ExecStart=/usr/local/bin/tigerbeetle start --cluster-id=0 --replica-count=1 --replica=0 --address=127.0.0.1:3000 $TB_DATA/0.tigerbeetle
+ExecStart=/usr/local/bin/tigerbeetle start --addresses=127.0.0.1:3000 $TB_DATA/0.tigerbeetle
 Restart=always
 RestartSec=2
 LimitNOFILE=1048576

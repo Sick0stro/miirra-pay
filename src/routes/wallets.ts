@@ -518,6 +518,14 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
             ${`wallet transfer ${body.amountMinor} minor units`}, ${now})
   `);
 
+  // Mirror the movement into the per-account Neon table (queryable history).
+  await recordWalletTx(db, {
+    txId, senderId: user.id, receiverId: receiverUserId,
+    senderAccount: senderAccount.toString(), receiverAccount: receiverAccount.toString(),
+    amountMinor: body.amountMinor, feeMinor: body.feeMinor, status: 'completed', pending: false,
+    reference: idem, now,
+  });
+
   // Instant receiver notification — AFTER the commit. A failure here never
   // rolls back the confirmed transfer.
   await notify({
@@ -555,6 +563,29 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
 });
 
 // ── helpers ──────────────────────────────────────────────────────────────────
+
+/** Mirror one movement into the per-account Neon wallet_transactions table. */
+async function recordWalletTx(
+  db: ReturnType<typeof getDb>,
+  p: {
+    txId: string; senderId: string; receiverId: string;
+    senderAccount: string; receiverAccount: string;
+    amountMinor: number; feeMinor: number; status: string; pending: boolean;
+    reference: string; now: number;
+  },
+) {
+  await db.execute(sql`
+    INSERT INTO miirra_pay.wallet_transactions
+      (id, account_id, user_id, transaction_id, direction, amount_minor, fee_minor,
+       status, pending, counterparty_user_id, reference, created_at)
+    VALUES
+      (${uuid()}, ${p.senderAccount}, ${p.senderId}, ${p.txId}, 'out', ${p.amountMinor}, ${p.feeMinor},
+       ${p.status}, ${p.pending}, ${p.receiverId}, ${p.reference}, ${p.now}),
+      (${uuid()}, ${p.receiverAccount}, ${p.receiverId}, ${p.txId}, 'in', ${p.amountMinor}, 0,
+       ${p.status}, ${p.pending}, ${p.senderId}, ${p.reference}, ${p.now})
+    ON CONFLICT (transaction_id, account_id) DO NOTHING
+  `);
+}
 
 async function persistWalletBindings(
   db: ReturnType<typeof getDb>,

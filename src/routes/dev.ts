@@ -9,6 +9,7 @@ import { uuid } from '../ids';
 import { parse } from '../validate';
 import { accountIdFor, transferIdFor, SYSTEM } from '../ledger-codes';
 import { LedgerCode } from '../ledger-service';
+import { ledgerFromEnv } from '../runtime';
 import { appendAudit } from '../audit';
 
 /**
@@ -24,9 +25,11 @@ import { appendAudit } from '../audit';
  */
 export const devRoute = new Hono<AppEnv>();
 
-// Fail closed: nothing in this router works unless dev mode is explicitly on.
+// Fail closed: only works in dev mode OR the CBL sandbox cohort.
 devRoute.use('*', async (c, next) => {
-  if ((c.env.AUTH_DEV_MODE as string | undefined) !== '1') {
+  const dev = (c.env.AUTH_DEV_MODE as string | undefined) === '1';
+  const sandbox = (c.env.CBL_SANDBOX_MODE as string | undefined) === '1';
+  if (!dev && !sandbox) {
     throw forbidden('Dev endpoints are disabled');
   }
   await next();
@@ -45,6 +48,20 @@ devRoute.post('/faucet', async (c) => {
   const accountIdStr = accountIdFor('user', body.userId).toString();
   const transferId = transferIdFor(txId, 'faucet:credit').toString();
   const idem = `faucet:${body.userId}:${now}`;
+
+  // Credit the REAL ledger when a bridge is configured (LEDGER_MODE=http), so
+  // the balance the wallet reads from TigerBeetle actually increases. The DB
+  // rows below remain the queryable projection. `postTopUpCredit` is idempotent
+  // by the deposit reference, so a retried faucet credits exactly once.
+  const ledger = ledgerFromEnv(c.env);
+  if ((c.env.LEDGER_MODE as string | undefined) === 'http') {
+    await ledger.ensureSystemAccounts();
+    await ledger.postTopUpCredit({
+      depositReference: `faucet:${body.userId}:${now}`,
+      userId: body.userId,
+      amount: BigInt(body.amountMinor),
+    });
+  }
 
   await db.execute(sql`
     INSERT INTO miirra_pay.payment_transactions

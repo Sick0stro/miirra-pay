@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useApp, CONTACTS } from './store';
 import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity } from './lib';
 import { Icon, Money, SlideToPay, Spinner } from './ui';
@@ -34,6 +35,10 @@ export function CardHome() {
           <Icon name="up" className="h-5 w-5" /> {t('cashOut')}
         </button>
       </div>
+
+      <button onClick={() => go('checkout')} className="mb-4 flex w-full items-center justify-center gap-2 rounded-full border border-white/30 bg-white/10 py-2.5 text-[13px] font-semibold backdrop-blur active:scale-[.99]">
+        <Icon name="qr" className="h-4 w-4" /> {t('payAtStore')}
+      </button>
 
       <MiirraCard tier={cardTier} holder={userName.toUpperCase()} frozen={frozen} lang={lang} qrValue={qrValue} />
 
@@ -188,11 +193,15 @@ export function ScanIban() {
   const t = makeT(lang);
   const [detected, setDetected] = useState('');
   const [torch, setTorch] = useState(false);
+  const cam = useCamera();
   const sample = 'LY21 0009 0000 1234 5678 9012';
   return (
     <ScreenHeader title={t('scanIbanCamera')} onBack={() => go('topup')}>
       <div className="relative mx-auto aspect-[3/4] w-full max-w-[320px] overflow-hidden rounded-3xl border border-white/25 bg-slate-900/70">
-        <div className="absolute inset-0 opacity-40" style={{ background: 'radial-gradient(circle at 50% 40%, #1e293b, #020617)' }} />
+        {cam.state === 'on'
+          ? <video ref={cam.ref} className="absolute inset-0 h-full w-full object-cover" autoPlay playsInline muted />
+          : <div className="absolute inset-0 opacity-40" style={{ background: 'radial-gradient(circle at 50% 40%, #1e293b, #020617)' }} />}
+        {cam.state === 'denied' && <div className="absolute inset-x-0 top-2 text-center text-[11px] text-white/70">{t('cameraDenied')}</div>}
         <div className="absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-xl border-2 border-brand/80">
           <div className="scanline absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-brand/50 to-transparent" />
         </div>
@@ -376,7 +385,7 @@ export function KeypadHome() {
       </div>
 
       <div className="mx-auto mt-5 grid w-full max-w-[320px] grid-cols-3 gap-2">
-        <button onClick={() => { setEntry(''); showToast(lang === 'ar' ? 'تم نسخ رابط الطلب' : 'Request link copied'); }} className="flex flex-col items-center gap-1 rounded-2xl border border-white/30 bg-white/10 py-2.5 text-[12px] font-semibold"><Icon name="down" className="h-5 w-5" />{t('request')}</button>
+        <button onClick={() => go('request')} className="flex flex-col items-center gap-1 rounded-2xl border border-white/30 bg-white/10 py-2.5 text-[12px] font-semibold"><Icon name="down" className="h-5 w-5" />{t('request')}</button>
         <button onClick={() => go('scanQr')} className="flex flex-col items-center gap-1 rounded-2xl border border-white/30 bg-white/10 py-2.5 text-[12px] font-semibold"><Icon name="qr" className="h-5 w-5" />{t('qr')}</button>
         <button onClick={pay} className="pill-white flex flex-col items-center gap-1 rounded-2xl py-2.5 text-[12px] font-bold"><Icon name="send" className="h-5 w-5" />{t('payNow')}</button>
       </div>
@@ -389,7 +398,9 @@ export function ScanQr() {
   const { lang, go, setDraftAmountMinor, showToast } = useApp();
   const t = makeT(lang);
   const [mode, setMode] = useState<'scan' | 'my'>('scan');
+  const cam = useCamera();
   const simulate = () => { setDraftAmountMinor(toMinor(12.5)); showToast(lang === 'ar' ? 'تم قراءة الرمز' : 'QR read · 12.50 LYD'); go('recipient'); };
+  const scan = async () => { await detectQr(cam.ref.current); simulate(); };
   return (
     <ScreenHeader title={t('qr')} onBack={() => go('keypad')}>
       <div className="mb-4 grid grid-cols-2 gap-2 rounded-full bg-white/10 p-1 backdrop-blur">
@@ -399,12 +410,19 @@ export function ScanQr() {
       {mode === 'scan' ? (
         <>
           <div className="relative mx-auto aspect-square w-full max-w-[300px] overflow-hidden rounded-3xl border border-white/25 bg-slate-900/70">
+            {cam.state === 'on'
+              ? <video ref={cam.ref} className="h-full w-full object-cover" autoPlay playsInline muted />
+              : <div className="absolute inset-0 opacity-40" style={{ background: 'radial-gradient(circle at 50% 40%, #1e293b, #020617)' }} />}
             <div className="absolute inset-10 rounded-2xl border-2 border-brand/80">
               <div className="scanline absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-brand/50 to-transparent" />
             </div>
+            {cam.state === 'denied' && <div className="absolute inset-x-0 bottom-0 p-2 text-center text-[11px] text-white/70">{t('cameraDenied')}</div>}
           </div>
-          <button onClick={simulate} className="pill-white mt-4 w-full rounded-full py-3.5 text-[15px] font-bold">
-            {lang === 'ar' ? 'محاكاة مسح الرمز' : 'Simulate scan'}
+          <button onClick={scan} className="pill-white mt-4 w-full rounded-full py-3.5 text-[15px] font-bold">
+            {lang === 'ar' ? 'مسح الرمز' : 'Scan code'}
+          </button>
+          <button onClick={simulate} className="mt-2 w-full rounded-full border border-white/40 bg-white/10 py-2.5 text-[13px] font-semibold">
+            {lang === 'ar' ? 'محاكاة المسح' : 'Simulate scan'}
           </button>
         </>
       ) : (
@@ -607,6 +625,62 @@ export function Checkout() {
       </div>
     </ScreenHeader>
   );
+}
+
+// ── 14. Request money ────────────────────────────────────────────────────────
+export function RequestScreen() {
+  const { lang, go, userName, showToast } = useApp();
+  const t = makeT(lang);
+  const [amount, setAmount] = useState('');
+  const link = `miirra-pay:/@${userName}`;
+  return (
+    <ScreenHeader title={t('requestTitle')} onBack={() => go('home')}>
+      <div className="rounded-3xl glass p-6 text-center">
+        <div className="mx-auto mb-3 h-56 w-56 rounded-2xl bg-white p-4">
+          <QRCodeSVG value={link} size={192} bgColor="#ffffff" fgColor="#0f172a" level="M" />
+        </div>
+        <div className="font-bold" dir="ltr">@{userName}</div>
+        <div className="text-[12px] text-white/70">{t('requestSub')}</div>
+      </div>
+      <Field label={t('requestAmount')}>
+        <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" placeholder="0.00"
+          className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-[15px] outline-none placeholder:text-white/40" />
+      </Field>
+      <button onClick={() => { navigator.clipboard?.writeText(link); showToast(t('copied')); }} className="pill-white mt-3 flex w-full items-center justify-center gap-2 rounded-full py-3 text-[15px] font-bold">
+        <Icon name="copy" className="h-4 w-4" /> {t('copyLink')}
+      </button>
+    </ScreenHeader>
+  );
+}
+
+// ── real camera (getUserMedia) + QR decode (BarcodeDetector) ──────────────────
+function useCamera() {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [state, setState] = useState<'idle' | 'on' | 'denied'>('idle');
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; }
+        stream = s;
+        if (ref.current) { ref.current.srcObject = s; await ref.current.play().catch(() => {}); }
+        setState('on');
+      } catch { if (!cancelled) setState('denied'); }
+    })();
+    return () => { cancelled = true; stream?.getTracks().forEach((t) => t.stop()); };
+  }, []);
+  return { ref, state };
+}
+async function detectQr(video: HTMLVideoElement | null): Promise<string | null> {
+  const BD = (window as any).BarcodeDetector;
+  if (!BD || !video) return null;
+  try {
+    const bd = new BD({ formats: ['qr_code'] });
+    const codes = await bd.detect(video);
+    return codes?.[0]?.rawValue ?? null;
+  } catch { return null; }
 }
 
 // ── shared bits ──────────────────────────────────────────────────────────────
