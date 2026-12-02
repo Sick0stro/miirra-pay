@@ -753,7 +753,9 @@ export function VerifyScreen() {
     try {
       const s = await api.verificationSession({ vendorId: userId || 'miirra-user' });
       setSession({ id: s.id || s.sessionId || s.diditSessionId, url: s.url });
-      if (!s.id && !s.sessionId && !s.diditSessionId) {
+      // Open Didit's hosted verification flow (phone OTP + ID scan).
+      if (s.url) window.open(s.url, '_blank', 'noopener');
+      if (!s.id && !s.sessionId && !s.diditSessionId && !s.url) {
         setNote(ar ? 'لم يتم إرجاع جلسة تحقق.' : 'No verification session returned.');
       }
     } catch (e: any) {

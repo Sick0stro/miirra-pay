@@ -7,7 +7,7 @@ import type { AppEnv } from '../env';
 import { badRequest, notFound } from '../errors';
 import { getDb } from '../db';
 import { vendorVerifications } from '../db/schema';
-import { diditFromEnv } from '../didit';
+import { diditFromEnv, DIDIT_WORKFLOW_ID } from '../didit';
 import { uuid } from '../ids';
 import { parse } from '../validate';
 
@@ -43,9 +43,10 @@ verificationsRoute.post('/didit/session', requireAuth, async (c) => {
   const user = userOf(c);
   const db = getDb(c.env.DATABASE_URL);
 
-  const workflowId = body.workflowId ?? (c.env as { DIDIT_WORKFLOW_ID?: string }).DIDIT_WORKFLOW_ID;
+  const workflowId =
+    body.workflowId ?? (c.env as { DIDIT_WORKFLOW_ID?: string }).DIDIT_WORKFLOW_ID ?? DIDIT_WORKFLOW_ID;
   if (!workflowId) {
-    throw badRequest('No Didit workflow configured (set DIDIT_WORKFLOW_ID or pass workflowId)', 'no_workflow');
+    throw badRequest('No Didit workflow configured', 'no_workflow');
   }
 
   // vendor_data binds the Didit session to our entity. Use the platform user id

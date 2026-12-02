@@ -16,6 +16,12 @@
 
 import { UpstreamError, upstream } from './errors';
 
+/**
+ * Per-session Didit workflow id (config, NOT a secret and NOT an env var).
+ * "Miirra Basic onbording KYC". Override per call via the route's workflowId.
+ */
+export const DIDIT_WORKFLOW_ID = '3a2c35f0-ae27-4143-b382-cf95268aa15e';
+
 export type DiditConfig = {
   apiKey: string;
   baseUrl?: string;
