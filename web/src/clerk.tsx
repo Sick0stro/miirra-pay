@@ -19,9 +19,9 @@ const appearance = {
     headerTitle: 'text-white text-[22px] font-bold',
     headerSubtitle: 'text-white/70',
     formFieldLabel: 'text-white/80',
-    formFieldInput: 'bg-white/10 border-white/30 text-white rounded-xl',
-    formButtonPrimary: 'bg-white text-[#4f46e5] rounded-full font-bold',
-    socialButtonsBlockButton: 'bg-white/10 border-white/25 text-white rounded-full',
+    formFieldInput: 'bg-white/10 border-white/30 text-white rounded-xl min-h-[44px]',
+    formButtonPrimary: 'bg-white text-[#4f46e5] rounded-full font-bold min-h-[44px]',
+    socialButtonsBlockButton: 'bg-white/10 border-white/25 text-white rounded-full min-h-[44px]',
     footer: 'bg-transparent',
     footerAction: 'text-white/80',
     footerActionText: 'text-white/70',
@@ -42,10 +42,16 @@ export function ClerkGate() {
 function ClerkInner() {
   const { isSignedIn, getToken } = useAuth();
   const { organization } = useOrganization();
-  const { signIn, lang } = useApp();
+  const { signIn, lang, setLang } = useApp();
   const ar = lang === 'ar';
   const [view, setView] = useState<View>('signin'); // SIGN IN is the default
   const [acct, setAcct] = useState<Acct | null>(null);
+
+  // Apply language + direction on the auth screen (the app shell isn't mounted yet).
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = ar ? 'rtl' : 'ltr';
+  }, [lang, ar]);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -72,6 +78,11 @@ function ClerkInner() {
   return (
     <div className="auth-screen">
       <div className="auth-inner">
+        <div className="mb-4 flex justify-end">
+          <button onClick={() => setLang(ar ? 'en' : 'ar')} className="rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[12px] font-semibold backdrop-blur">
+            {ar ? 'English' : 'العربية'}
+          </button>
+        </div>
         {/* Brand */}
         <div className="mb-8 flex flex-col items-center gap-3 text-center">
           <div className="grid h-14 w-14 place-items-center rounded-2xl border border-white/30 bg-white/15 text-2xl font-black backdrop-blur">M</div>
