@@ -5,7 +5,6 @@ import { fmtMinor, type Lang } from './lib';
 export function Icon({ name, className = 'w-6 h-6' }: { name: string; className?: string }) {
   const p: Record<string, React.ReactNode> = {
     card: <><rect x="2.5" y="5" width="19" height="14" rx="3" /><path d="M2.5 10h19" /></>,
-    pay: <><path d="M12 19V5M5 12l7 7 7-7" /></>,
     activity: <path d="M3 12h4l3 8 4-16 3 8h4" />,
     plus: <path d="M12 5v14M5 12h14" />,
     up: <path d="M12 19V5M5 12l7-7 7 7" />,

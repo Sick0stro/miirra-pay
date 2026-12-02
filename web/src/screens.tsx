@@ -3,17 +3,15 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useApp, CONTACTS } from './store';
 import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity } from './lib';
 import { Icon, Money, SlideToPay, Spinner } from './ui';
-import { CreditCard } from './CreditCard';
-import type { Tier } from './MiirraCard';
+import { CreditCard, type CardTier } from './CreditCard';
 
 const DEPOSIT_IBAN = 'LY00 0000 0000 0000 0000 0000'; // platform receiving IBAN (demo)
 
 // ── 1. Card home ─────────────────────────────────────────────────────────────
 export function CardHome() {
-  const { lang, balance, cardTier, frozen, setFrozen, go, userName, userId, activity, openReceipt, demo } = useApp();
+  const { lang, balance, cardTier, frozen, setFrozen, go, userName, activity, openReceipt, demo } = useApp();
   const t = makeT(lang);
   const avail = balance?.availableMinor ?? 0;
-  const qrValue = `miirra-pay:/@${userId || userName}`;
   const recent = activity;
   return (
     <div className="px-1 pb-28">
@@ -79,7 +77,7 @@ export function CardHome() {
   );
 }
 
-function TierCard({ tier, active, onClick, lang }: { tier: Tier; active: boolean; onClick: () => void; lang: 'en' | 'ar' }) {
+function TierCard({ tier, active, onClick, lang }: { tier: CardTier; active: boolean; onClick: () => void; lang: 'en' | 'ar' }) {
   const t = makeT(lang);
   const name = tier === 'standard' ? t('standard') : tier === 'plus' ? t('plus') : t('max');
   const price = tier === 'standard' ? t('free') : tier === 'plus' ? '15.00 ' + t('perMonth') : '40.00 ' + t('perMonth');
@@ -210,7 +208,6 @@ export function ScanIban() {
   const [torch, setTorch] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const cam = useCamera();
-  const sample = 'LY21 0009 0000 1234 5678 9012';
   const runOcr = async () => {
     setOcrBusy(true); setNote('');
     try {
@@ -568,35 +565,6 @@ export function Confirm() {
 }
 
 // ── 11. Activity ─────────────────────────────────────────────────────────────
-export function ActivityFeed() {
-  const { lang, activity, openReceipt } = useApp();
-  const t = makeT(lang);
-  const [filter, setFilter] = useState<'all' | 'card' | 'transfers' | 'requests'>('all');
-  const [q, setQ] = useState('');
-  const rows = activity.filter((a) => {
-    if (q && !(a.counterparty?.name || a.reference).toLowerCase().includes(q.toLowerCase())) return false;
-    if (filter === 'transfers') return a.kind === 'wallet_transfer';
-    if (filter === 'requests') return false;
-    if (filter === 'card') return a.kind === 'card_tap';
-    return true;
-  });
-  return (
-    <div className="px-1 pb-28">
-      <div className="mb-3 flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 py-2.5 backdrop-blur">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} className="w-full bg-transparent text-[15px] outline-none placeholder:text-white/50" />
-      </div>
-      <div className="mb-3 flex gap-2 overflow-x-auto no-scrollbar">
-        {([['all', t('all')], ['card', t('cardTaps')], ['transfers', t('transfers')], ['requests', t('requests')]] as const).map(([k, label]) => (
-          <button key={k} onClick={() => setFilter(k as any)} className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-semibold ${filter === k ? 'bg-white text-brand-deep' : 'border border-white/30 bg-white/10'}`}>{label}</button>
-        ))}
-      </div>
-      <div className="space-y-2">
-        {rows.map((a) => <ActivityRow key={a.id} a={a} lang={lang} onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />)}
-        {rows.length === 0 && <div className="py-10 text-center text-white/60">{t('noActivity')}</div>}
-      </div>
-    </div>
-  );
-}
 function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'ar'; onClick: () => void }) {
   const t = makeT(lang);
   const label = a.kind === 'wallet_transfer' ? (a.direction === 'in' ? t('received') : t('sent'))

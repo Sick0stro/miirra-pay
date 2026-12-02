@@ -49,7 +49,7 @@ function Gate() {
 }
 
 function Shell() {
-  const { lang, setLang, tab, setTab, route, go, demo } = useApp();
+  const { lang, tab, setTab, route, go, demo } = useApp();
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
