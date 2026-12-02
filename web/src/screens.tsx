@@ -757,8 +757,13 @@ export function VerifyScreen() {
         setNote(ar ? 'لم يتم إرجاع جلسة تحقق.' : 'No verification session returned.');
       }
     } catch (e: any) {
-      // No Didit workflow/key configured yet → clean, non-blocking message.
-      setNote(e.message || t('errGeneric'));
+      // Config errors (no workflow/key) → friendly "not configured" note,
+      // not a raw technical message.
+      const raw = e?.message || '';
+      const cfgErr = /workflow|didit|not configured|no_workflow|api key/i.test(raw);
+      setNote(cfgErr
+        ? (ar ? 'التحقق غير مفعّل بعد — تُضاف إعدادات Didit قريباً.' : 'Verification isn’t configured yet — Didit settings pending.')
+        : (raw || t('errGeneric')));
     } finally { setBusy(false); }
   };
 
