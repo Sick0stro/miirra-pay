@@ -3,7 +3,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useApp, CONTACTS } from './store';
 import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity } from './lib';
 import { Icon, Money, SlideToPay, Spinner } from './ui';
-import { MiirraCard, type Tier } from './MiirraCard';
+import { CreditCard } from './CreditCard';
+import type { Tier } from './MiirraCard';
 
 const DEPOSIT_IBAN = 'LY00 0000 0000 0000 0000 0000'; // platform receiving IBAN (demo)
 
@@ -46,7 +47,7 @@ export function CardHome() {
         <Icon name="qr" className="h-4 w-4" /> {t('payAtStore')}
       </button>
 
-      <MiirraCard tier={cardTier} holder={userName.toUpperCase()} frozen={frozen} lang={lang} qrValue={qrValue} />
+      <CreditCard holder={userName.toUpperCase()} tier={cardTier} frozen={frozen} lang={lang} />
 
       <div className="mt-3 flex items-center justify-center gap-2">
         <button onClick={() => setFrozen(!frozen)} className="flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[12px] font-semibold backdrop-blur">

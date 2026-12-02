@@ -75,6 +75,15 @@ body {
 }
 .flip-back { transform: rotateY(180deg); }
 
+/* Auth landing (sign-in first) */
+.auth-screen{
+  position:fixed; inset:0; z-index:60; overflow-y:auto; color:#fff;
+  background:linear-gradient(165deg,#6d5efc 0%,#4f46e5 55%,#7c3aed 100%);
+  display:flex; align-items:flex-start; justify-content:center;
+  padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+}
+.auth-inner{ width:100%; max-width:400px; margin:auto; }
+
 @keyframes sheet-up { from { transform: translateY(28px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 .sheet-up { animation: sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
 
