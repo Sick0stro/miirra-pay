@@ -137,7 +137,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUserId(me.id);
     setAuthed(true);
   };
-  const signOut = () => { setAuth('', ''); setAuthed(false); setBalance(null); setActivity([]); };
+  const signOut = async () => {
+    // Clear the Clerk session too (so a different account can sign in), then
+    // drop local auth state.
+    try { await (window as any).Clerk?.signOut(); } catch { /* ignore */ }
+    setAuth('', '');
+    setAuthed(false);
+    setBalance(null);
+    setActivity([]);
+    setUserId('');
+  };
 
   const go = (r: Route) => setRoute(r);
   const back = () => setRoute((r) => (r === 'home' ? r : 'home'));

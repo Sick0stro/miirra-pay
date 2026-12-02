@@ -256,7 +256,7 @@ export function ScanIban() {
 
 // ── 4. Manage card ───────────────────────────────────────────────────────────
 export function ManageCard() {
-  const { lang, setLang, go, frozen, setFrozen, cardTier, setCardTier, userName } = useApp();
+  const { lang, setLang, go, frozen, setFrozen, cardTier, setCardTier, userName, signOut } = useApp();
   const t = makeT(lang);
   const [showMax, setShowMax] = useState(false);
   return (
@@ -311,6 +311,11 @@ export function ManageCard() {
           <button onClick={() => setLang('ar')} className={`rounded-full px-3 py-1 text-[12px] font-semibold ${lang === 'ar' ? 'bg-white text-brand-deep' : 'text-white/80'}`}>العربية</button>
         </div>
       </div>
+
+      {/* Sign out (switch account) */}
+      <button onClick={signOut} className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-red-200/50 bg-red-400/15 py-3 text-[14px] font-semibold text-red-50 backdrop-blur active:scale-[.99]">
+        <Icon name="out" className="h-4 w-4" /> {lang === 'ar' ? 'تسجيل الخروج' : 'Sign out'}
+      </button>
     </ScreenHeader>
   );
 }
