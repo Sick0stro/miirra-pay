@@ -40,6 +40,7 @@ interface AppState {
   activity: Activity[];
   rails: Rail[];
   loading: boolean;
+  error: string | null;
   refresh: () => Promise<void>;
 
   tab: Tab;
@@ -88,6 +89,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activity, setActivity] = useState<Activity[]>([]);
   const [rails, setRails] = useState<Rail[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('pay');
   const [route, setRoute] = useState<Route>('home');
   const [cardTier, setCardTier] = useState<'standard' | 'plus' | 'max'>('standard');
@@ -116,11 +118,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const [b, a] = await Promise.all([api.balance(), api.activity(50)]);
       setBalance(b);
       setActivity(a.activity || []);
-    } catch (e) {
+      setError(null);
+    } catch (e: any) {
+      setError(e?.status >= 500 || !e?.status ? 'Could not load your wallet.' : (e.message || 'Could not load your wallet.'));
       // In Clerk mode a 401 just means the short-lived token expired; the Clerk
       // gate re-mints a fresh one, so don't drop the session here (that caused
       // the refresh flash/leak). In token/dev mode a 401 is a real sign-out.
-      if (localStorage.getItem('mp_clerk') !== '1') setAuthed(false);
+      if (localStorage.getItem('mp_clerk') !== '1' && e?.status === 401) setAuthed(false);
     } finally {
       setLoading(false);
     }
@@ -214,7 +218,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppState>(() => ({
     lang, setLang, authed, signIn, signOut,
-    balance, activity, rails, loading, refresh,
+    balance, activity, rails, loading, error, refresh,
     tab, setTab, route, go, back,
     cardTier, setCardTier, frozen, setFrozen,
     linkedIban, setLinkedIban,
@@ -222,7 +226,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toast, showToast,
     draftAmountMinor, setDraftAmountMinor,
     userName, userId, demo,
-  }), [lang, authed, balance, activity, rails, loading, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId, demo]);
+  }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId, demo]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

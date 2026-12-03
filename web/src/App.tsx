@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AppProvider, useApp } from './store';
-import { api } from './lib';
-import { TopBar, BottomBar, BiometricModal, Toast } from './ui';
+import { TabBar, BiometricModal, Toast, Button } from './ui';
 import { clerkConfigured, ClerkGate } from './clerk';
 import {
   CardHome, TopUp, ScanIban, ManageCard, Withdraw, KeypadHome, ScanQr,
   Recipient, Review, Confirm, Receipt, Checkout, RequestScreen, VerifyScreen, AccountScreen,
 } from './screens';
 
+// Dev-only gate (no Clerk configured): light, on-brand.
 function Gate() {
   const { lang, setLang, signIn } = useApp();
   const [token, setToken] = useState('');
@@ -21,28 +21,24 @@ function Gate() {
   };
   return (
     <div className="flex min-h-full items-center justify-center px-6">
-      <div className="w-full max-w-[380px] rounded-[28px] glass-dark p-6">
+      <div className="w-full max-w-[380px] card p-6">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="grid h-10 w-10 place-items-center rounded-xl border border-white/30 bg-white/15 text-xl font-black">M</div>
-            <div className="font-extrabold">Miirra Pay</div>
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-lg font-black text-white">M</div>
+            <div className="font-extrabold text-ink">Miirra Pay</div>
           </div>
-          <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[12px] font-semibold">{lang === 'ar' ? 'English' : 'العربية'}</button>
+          <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="rounded-full border border-line px-3 py-1.5 text-[12px] font-semibold text-ink2">{lang === 'ar' ? 'English' : 'العربية'}</button>
         </div>
-        <p className="mb-4 text-[13px] text-white/70">{lang === 'ar' ? 'سجّل الدخول لفتح محفظتك بالدينار الليبي.' : 'Sign in to open your LYD wallet.'}</p>
-        <div className="mb-3">
-          <label className="mb-1 block text-[12px] font-semibold text-white/75">{lang === 'ar' ? 'رمز الجلسة' : 'Session token'}</label>
+        <p className="mb-4 text-[13px] text-ink2">{lang === 'ar' ? 'سجّل الدخول لفتح محفظتك بالدينار الليبي.' : 'Sign in to open your LYD wallet.'}</p>
+        <label className="mb-3 block"><span className="mb-1 block text-[12px] font-semibold text-ink2">{lang === 'ar' ? 'رمز الجلسة' : 'Session token'}</span>
           <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="bearer token"
-            className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-[15px] outline-none placeholder:text-white/40" />
-        </div>
-        <div className="mb-4">
-          <label className="mb-1 block text-[12px] font-semibold text-white/75">{lang === 'ar' ? 'معرّف مستخدم التطوير' : 'Dev user id'}</label>
+            className="min-h-[44px] w-full rounded-xl border border-line px-3 text-[15px] outline-none placeholder:text-ink3" /></label>
+        <label className="mb-4 block"><span className="mb-1 block text-[12px] font-semibold text-ink2">{lang === 'ar' ? 'معرّف مستخدم التطوير' : 'Dev user id'}</span>
           <input value={dev} onChange={(e) => setDev(e.target.value)} placeholder="test-alice"
-            className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-[15px] outline-none placeholder:text-white/40" />
-        </div>
-        <button onClick={submit} disabled={busy} className="pill-white w-full rounded-full py-3.5 text-[15px] font-bold disabled:opacity-60">{busy ? '…' : (lang === 'ar' ? 'فتح المحفظة' : 'Open wallet')}</button>
-        {err && <div className="mt-3 rounded-xl bg-red-500/20 px-3 py-2 text-[13px] text-red-100">{err}</div>}
-        <div className="mt-3 text-center text-[11px] text-white/50">test-alice · test-bob · test-carol · test-dina</div>
+            className="min-h-[44px] w-full rounded-xl border border-line px-3 text-[15px] outline-none placeholder:text-ink3" /></label>
+        <Button onClick={submit} disabled={busy}>{busy ? '…' : (lang === 'ar' ? 'فتح المحفظة' : 'Open wallet')}</Button>
+        {err && <div className="mt-3 rounded-xl bg-dangersoft px-3 py-2 text-[13px] font-medium text-danger">{err}</div>}
+        <div className="mt-3 text-center text-[11px] text-ink3">test-alice · test-bob · test-carol · test-dina</div>
       </div>
     </div>
   );
@@ -84,14 +80,13 @@ function Shell() {
     <div className="mx-auto min-h-full max-w-[460px] px-4">
       {demo && (
         <div className="flex justify-center pt-[calc(8px+env(safe-area-inset-top))]">
-          <span className="rounded-full border border-white/40 bg-white/15 px-3 py-1 text-[10px] font-bold tracking-widest backdrop-blur">
+          <span className="rounded-full bg-brand px-3 py-1 text-[10px] font-bold tracking-widest text-white">
             DEMO · 100 LYD PRE-FUNDED
           </span>
         </div>
       )}
-      <TopBar />
       <div key={route + tab} className="fade-in">{screen}</div>
-      {showBar && <BottomBar tab={tab} setTab={(t) => { setTab(t); go('home'); }} lang={lang} onPay={() => { setTab('pay'); go('home'); }} />}
+      {showBar && <TabBar tab={tab} setTab={(t) => { setTab(t); go('home'); }} lang={lang} onPay={() => { setTab('pay'); go('home'); }} />}
     </div>
   );
 }
@@ -102,16 +97,12 @@ function Inner() {
   return (
     <>
       <Shell />
-      <BiometricModal open={route_isBiometric(flow.step)} amountMinor={flow.amountMinor}
+      <BiometricModal open={flow.step === 'biometric'} amountMinor={flow.amountMinor}
         recipientName={(flow.recipient as any)?.name || ''} onConfirm={confirmBiometric} onCancel={cancelFlow} lang={lang} />
       <Toast msg={toast} />
     </>
   );
 }
-
-// The biometric modal shows whenever the flow reaches the biometric step,
-// regardless of the underlying route, so the gate is impossible to skip.
-function route_isBiometric(step: string): boolean { return step === 'biometric'; }
 
 export default function App() {
   return (

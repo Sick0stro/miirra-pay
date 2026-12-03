@@ -171,6 +171,7 @@ export const STR: Dict = {
   scanIbanCamera: { en: 'Scan IBAN with camera', ar: 'مسح الآيبان بالكاميرا' },
   copied: { en: 'Copied', ar: 'تم النسخ' },
   withdraw: { en: 'Withdraw', ar: 'سحب' },
+  submit: { en: 'Submit', ar: 'إرسال' },
   sameAccount: { en: 'Same account as top-up', ar: 'نفس حساب الشحن' },
   typeIban: { en: 'Type your IBAN to confirm', ar: 'اكتب الآيبان للتأكيد' },
   ibanMismatch: { en: 'IBAN does not match your registered account', ar: 'الآيبان لا يطابق حسابك المسجل' },
