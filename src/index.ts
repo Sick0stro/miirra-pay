@@ -63,12 +63,15 @@ app.route('/', healthRoute);
 app.get('/v1/me', requireAuth, async (c) => {
   const u = userOf(c);
   let accountType = 'individual';
+  let orgId: string | null = null;
   try {
     const db = getDb(c.env.DATABASE_URL);
-    const r = await db.execute(sql`SELECT account_type FROM miirra_pay.wallet_profiles WHERE user_id = ${u.id} LIMIT 1`);
-    accountType = (r.rows[0] as { account_type?: string } | undefined)?.account_type ?? 'individual';
+    const r = await db.execute(sql`SELECT account_type, org_id FROM miirra_pay.wallet_profiles WHERE user_id = ${u.id} LIMIT 1`);
+    const row = r.rows[0] as { account_type?: string; org_id?: string | null } | undefined;
+    accountType = row?.account_type ?? 'individual';
+    orgId = row?.org_id ?? null;
   } catch { /* default */ }
-  return c.json({ id: u.id, email: u.email, name: u.name, accountType });
+  return c.json({ id: u.id, email: u.email, name: u.name, accountType, orgId });
 });
 
 // The webhook routes are mounted at the TOP level (not under /api) because the
