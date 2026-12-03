@@ -46,6 +46,8 @@ function ClerkInner() {
   const ar = lang === 'ar';
   const [view, setView] = useState<View>('signin'); // SIGN IN is the default
   const [acct, setAcct] = useState<Acct | null>(null);
+  const [orgName, setOrgName] = useState('');
+  const [orgId, setOrgId] = useState('');
 
   // Apply language + direction on the auth screen (the app shell isn't mounted yet).
   useEffect(() => {
@@ -61,13 +63,16 @@ function ClerkInner() {
         const token = await getToken();
         if (token && !cancelled) {
           await signIn(token, '');
-          // Persist the chosen account type (individual vs organization).
-          api.profile({ accountType: acct ?? 'individual' }).catch(() => {});
+          // Persist the chosen account type (+ org id) for future org features.
+          api.profile({
+            accountType: acct ?? 'individual',
+            orgId: acct === 'organization' && orgId ? orgId : undefined,
+          }).catch(() => {});
         }
       } catch { /* retry next render */ }
     })();
     return () => { cancelled = true; };
-  }, [isSignedIn, getToken, signIn]);
+  }, [isSignedIn, acct, orgId, getToken, signIn]);
 
   if (isSignedIn) return <div className="auth-screen"><div className="h-10 w-10 spin rounded-full border-2 border-white/30 border-t-white" /></div>;
 
@@ -133,6 +138,15 @@ function ClerkInner() {
             <div className="mb-3 flex items-center justify-center">
               <span className="rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold">{acct === 'organization' ? (ar ? 'منظمة' : 'Organization') : (ar ? 'فرد' : 'Individual')}</span>
             </div>
+            {acct === 'organization' && (
+              <div className="mb-3 space-y-2 rounded-2xl border border-white/25 bg-white/10 p-4">
+                <div className="text-[12px] font-semibold text-white/70">{ar ? 'بيانات المنظمة' : 'Organization details'}</div>
+                <input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder={ar ? 'اسم الشركة' : 'Company name'}
+                  className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-[15px] outline-none placeholder:text-white/40" />
+                <input value={orgId} onChange={(e) => setOrgId(e.target.value)} placeholder={ar ? 'رقم السجل التجاري' : 'Commercial registration id'} dir="ltr"
+                  className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-[15px] outline-none placeholder:text-white/40" />
+              </div>
+            )}
             <SignUp routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
           </>
         )}
