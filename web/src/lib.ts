@@ -2,6 +2,7 @@
 // Money convention matches the worker: 1 LYD = 100 minor units (2 dp).
 
 export type Lang = 'en' | 'ar';
+export type CardTier = 'standard' | 'plus' | 'max';
 
 // ── money ──────────────────────────────────────────────────────────────────
 export const MINOR_PER_LYD = 100;

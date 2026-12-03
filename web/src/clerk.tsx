@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SignIn, SignUp, CreateOrganization, useAuth, useOrganization } from '@clerk/react';
+import { SignIn, SignUp, useAuth } from '@clerk/react';
 import { useApp } from './store';
 
 /** True when a Clerk publishable key is configured. */
@@ -41,7 +41,6 @@ export function ClerkGate() {
 
 function ClerkInner() {
   const { isSignedIn, getToken } = useAuth();
-  const { organization } = useOrganization();
   const { signIn, lang, setLang } = useApp();
   const ar = lang === 'ar';
   const [view, setView] = useState<View>('signin'); // SIGN IN is the default
@@ -55,25 +54,17 @@ function ClerkInner() {
 
   useEffect(() => {
     if (!isSignedIn) return;
-    if (acct === 'organization' && !organization) return; // CreateOrganization renders below
     let cancelled = false;
     (async () => {
-      try { const token = await getToken(); if (token && !cancelled) await signIn(token, ''); }
-      catch { /* retry next render */ }
+      try {
+        const token = await getToken();
+        if (token && !cancelled) await signIn(token, '');
+      } catch { /* retry next render */ }
     })();
     return () => { cancelled = true; };
-  }, [isSignedIn, organization, acct, getToken, signIn]);
+  }, [isSignedIn, getToken, signIn]);
 
-  if (isSignedIn) {
-    if (acct === 'organization' && !organization) {
-      return (
-        <div className="auth-screen">
-          <CreateOrganization routing="hash" afterCreateOrganizationUrl="/" appearance={appearance} />
-        </div>
-      );
-    }
-    return <div className="auth-screen"><div className="h-10 w-10 spin rounded-full border-2 border-white/30 border-t-white" /></div>;
-  }
+  if (isSignedIn) return <div className="auth-screen"><div className="h-10 w-10 spin rounded-full border-2 border-white/30 border-t-white" /></div>;
 
   return (
     <div className="auth-screen">

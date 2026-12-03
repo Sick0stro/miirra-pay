@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import { UserProfile } from '@clerk/react';
 import { useApp, CONTACTS } from './store';
-import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity } from './lib';
+import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity, type CardTier } from './lib';
 import { Icon, Money, SlideToPay, Spinner } from './ui';
-import { CreditCard, type CardTier } from './CreditCard';
 
 const DEPOSIT_IBAN = 'LY00 0000 0000 0000 0000 0000'; // platform receiving IBAN (demo)
 
 // ── 1. Card home ─────────────────────────────────────────────────────────────
 export function CardHome() {
-  const { lang, balance, cardTier, frozen, setFrozen, go, userName, activity, openReceipt, demo } = useApp();
+  const { lang, balance, go, userName, activity, openReceipt, demo } = useApp();
   const t = makeT(lang);
   const avail = balance?.availableMinor ?? 0;
   const recent = activity;
@@ -21,8 +21,8 @@ export function CardHome() {
           <Money minor={avail} className="text-[40px] font-extrabold leading-none tracking-tight text-shadow-soft" />
           {!!balance?.pendingMinor && <div className="mt-1 text-[12px] text-white/70">{t('pending')}: <Money minor={balance.pendingMinor} /></div>}
         </div>
-        <button onClick={() => go('manageCard')} className="rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[12px] font-semibold backdrop-blur">
-          {t('manage')}
+        <button onClick={() => go('account')} aria-label={t('account')} className="grid h-10 w-10 place-items-center rounded-full border border-white/30 bg-white/15 text-sm font-bold backdrop-blur">
+          {(userName || 'M')[0].toUpperCase()}
         </button>
       </div>
 
@@ -44,17 +44,6 @@ export function CardHome() {
       <button onClick={() => go('checkout')} className="mb-4 flex w-full items-center justify-center gap-2 rounded-full border border-white/30 bg-white/10 py-2.5 text-[13px] font-semibold backdrop-blur active:scale-[.99]">
         <Icon name="qr" className="h-4 w-4" /> {t('payAtStore')}
       </button>
-
-      <CreditCard holder={userName.toUpperCase()} tier={cardTier} frozen={frozen} lang={lang} />
-
-      <div className="mt-3 flex items-center justify-center gap-2">
-        <button onClick={() => setFrozen(!frozen)} className="flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[12px] font-semibold backdrop-blur">
-          <Icon name="lock" className="h-4 w-4" /> {frozen ? t('unfreeze') : t('freeze')}
-        </button>
-        <button onClick={() => go('manageCard')} className="flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[12px] font-semibold backdrop-blur">
-          <Icon name="qr" className="h-4 w-4" /> {t('manage')}
-        </button>
-      </div>
 
       {balance?.kyc && !balance.kyc.verified && (
         <button onClick={() => go('verify')} className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-amber-200/50 bg-amber-300/20 py-2.5 text-[13px] font-semibold backdrop-blur">
@@ -253,12 +242,12 @@ export function ScanIban() {
 }
 
 // ── 4. Manage card ───────────────────────────────────────────────────────────
-export function ManageCard() {
+export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
   const { lang, setLang, go, frozen, setFrozen, cardTier, setCardTier, userName, signOut } = useApp();
   const t = makeT(lang);
   const [showMax, setShowMax] = useState(false);
-  return (
-    <ScreenHeader title={lang === 'ar' ? 'الحساب والبطاقة' : 'Account & card'} onBack={() => go('home')}>
+  const inner = (
+    <>
       <div className="rounded-2xl glass p-4">
         <div className="text-[12px] text-white/70">{lang === 'ar' ? 'الحساب' : 'Account'}</div>
         <div className="mt-0.5 text-[16px] font-bold">{userName}</div>
@@ -314,7 +303,29 @@ export function ManageCard() {
       <button onClick={signOut} className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-red-200/50 bg-red-400/15 py-3 text-[14px] font-semibold text-red-50 backdrop-blur active:scale-[.99]">
         <Icon name="out" className="h-4 w-4" /> {lang === 'ar' ? 'تسجيل الخروج' : 'Sign out'}
       </button>
-    </ScreenHeader>
+    </>
+  );
+  return embedded
+    ? <div className="pb-2">{inner}</div>
+    : <ScreenHeader title={lang === 'ar' ? 'الحساب والبطاقة' : 'Account & card'} onBack={() => go('home')}>{inner}</ScreenHeader>;
+}
+
+// ── 4c. Account (Clerk UserProfile + Miirra panel) ───────────────────────────
+export function AccountScreen() {
+  const { lang, go } = useApp();
+  const ar = lang === 'ar';
+  return (
+    <div className="px-1 pb-28">
+      <div className="mb-4 flex items-center gap-2">
+        <button onClick={() => go('home')} className="grid h-10 w-10 place-items-center rounded-full border border-white/30 bg-white/10 backdrop-blur"><Icon name="back" className="h-5 w-5" /></button>
+        <h2 className="text-lg font-bold">{ar ? 'الحساب' : 'Account'}</h2>
+      </div>
+      {/* Clerk's full account settings: name, username, email, phone, password, delete account. */}
+      <UserProfile routing="hash" />
+      <div className="mt-4">
+        <ManageCard embedded />
+      </div>
+    </div>
   );
 }
 
@@ -397,7 +408,7 @@ export function KeypadHome() {
   return (
     <div className="flex min-h-[70vh] flex-col px-1 pb-28">
       <div className="mb-2 flex items-center justify-end">
-        <button onClick={() => go('manageCard')} aria-label={lang === 'ar' ? 'الحساب' : 'Account'}
+        <button onClick={() => go('account')} aria-label={lang === 'ar' ? 'الحساب' : 'Account'}
           className="grid h-10 w-10 place-items-center rounded-full border border-white/30 bg-white/15 backdrop-blur active:scale-95">
           <Icon name="user" className="w-5 h-5" />
         </button>

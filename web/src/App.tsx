@@ -5,7 +5,7 @@ import { TopBar, BottomBar, BiometricModal, Toast } from './ui';
 import { clerkConfigured, ClerkGate } from './clerk';
 import {
   CardHome, TopUp, ScanIban, ManageCard, Withdraw, KeypadHome, ScanQr,
-  Recipient, Review, Confirm, Receipt, Checkout, RequestScreen, VerifyScreen,
+  Recipient, Review, Confirm, Receipt, Checkout, RequestScreen, VerifyScreen, AccountScreen,
 } from './screens';
 
 function Gate() {
@@ -74,6 +74,7 @@ function Shell() {
       case 'checkout': return <Checkout />;
       case 'request': return <RequestScreen />;
       case 'verify': return <VerifyScreen />;
+      case 'account': return <AccountScreen />;
       default: return <CardHome />;
     }
   })();
