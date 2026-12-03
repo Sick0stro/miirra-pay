@@ -1,9 +1,11 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
+import { sql } from 'drizzle-orm';
 
 import type { AppEnv } from './env';
 import { ApiError } from './errors';
+import { getDb } from './db';
 import { requireAuth } from './auth';
 import { userOf } from './auth';
 import { paymentsRoute } from './routes/payments';
@@ -57,10 +59,16 @@ app.onError((err, c) => {
 // Dependency-aware health (NeonDB + TigerBeetle bridge), no secret exposure.
 app.route('/', healthRoute);
 
-// Who am I — proves the auth path works and gives the client its user id.
-app.get('/v1/me', requireAuth, (c) => {
+// Who am I — proves the auth path works and gives the client its id + account type.
+app.get('/v1/me', requireAuth, async (c) => {
   const u = userOf(c);
-  return c.json({ id: u.id, email: u.email, name: u.name });
+  let accountType = 'individual';
+  try {
+    const db = getDb(c.env.DATABASE_URL);
+    const r = await db.execute(sql`SELECT account_type FROM miirra_pay.wallet_profiles WHERE user_id = ${u.id} LIMIT 1`);
+    accountType = (r.rows[0] as { account_type?: string } | undefined)?.account_type ?? 'individual';
+  } catch { /* default */ }
+  return c.json({ id: u.id, email: u.email, name: u.name, accountType });
 });
 
 // The webhook routes are mounted at the TOP level (not under /api) because the

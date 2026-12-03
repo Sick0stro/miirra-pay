@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { SignIn, SignUp, useAuth } from '@clerk/react';
+import { api } from './lib';
 import { useApp } from './store';
 
 /** True when a Clerk publishable key is configured. */
@@ -58,7 +59,11 @@ function ClerkInner() {
     (async () => {
       try {
         const token = await getToken();
-        if (token && !cancelled) await signIn(token, '');
+        if (token && !cancelled) {
+          await signIn(token, '');
+          // Persist the chosen account type (individual vs organization).
+          api.profile({ accountType: acct ?? 'individual' }).catch(() => {});
+        }
       } catch { /* retry next render */ }
     })();
     return () => { cancelled = true; };

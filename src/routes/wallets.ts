@@ -166,6 +166,27 @@ walletsRoute.get('/kyc', requireAuth, async (c) => {
   return c.json(await kycStatus(db, user.id));
 });
 
+// ── POST /api/wallets/profile ─────────────────────────────────────────────────
+// Record the account type (individual vs organization). Called by the SPA after
+// sign-up; the org→employee hierarchy is a later phase via the shared backend.
+const ProfileSchema = z.object({
+  accountType: z.enum(['individual', 'organization']),
+  orgId: z.string().optional(),
+});
+walletsRoute.post('/profile', requireAuth, async (c) => {
+  const body = parse(ProfileSchema, await c.req.json());
+  const user = userOf(c);
+  const db = getDb(c.env.DATABASE_URL);
+  const now = Date.now();
+  await db.execute(sql`
+    INSERT INTO miirra_pay.wallet_profiles (user_id, account_type, org_id, created_at, updated_at)
+    VALUES (${user.id}, ${body.accountType}, ${body.orgId ?? null}, ${now}, ${now})
+    ON CONFLICT (user_id) DO UPDATE
+    SET account_type = ${body.accountType}, org_id = ${body.orgId ?? null}, updated_at = ${now}
+  `);
+  return c.json({ ok: true, accountType: body.accountType, orgId: body.orgId ?? null });
+});
+
 // ── GET /api/wallets/activity ─────────────────────────────────────────────────
 /**
  * The caller's money movement feed — one row per movement, newest first.

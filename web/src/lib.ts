@@ -111,7 +111,9 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
-  me: () => req<{ id: string; name: string | null; email: string | null }>('GET', '/v1/me'),
+  me: () => req<{ id: string; name: string | null; email: string | null; accountType?: string }>('GET', '/v1/me'),
+  profile: (p: { accountType: 'individual' | 'organization'; orgId?: string }) =>
+    req<{ ok: boolean; accountType: string }>('POST', '/api/wallets/profile', p),
   health: () => req<{ ok: boolean; demo?: boolean }>('GET', '/health'),
   balance: () => req<Balance>('GET', '/api/wallets/balance'),
   activity: (limit = 50) => req<{ activity: Activity[] }>('GET', `/api/wallets/activity?limit=${limit}`),

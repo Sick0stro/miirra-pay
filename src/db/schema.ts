@@ -538,6 +538,26 @@ export const consentRecords = schema.table(
   (t) => [index('consent_records_user_idx').on(t.userId, t.purpose)],
 );
 
+// ── Wallet profiles (account type: individual vs organization) ────────────────
+// Miirra Pay records the account type so future org features (e.g. an
+// organization owner provisioning wallets for employees) can build on it. The
+// org→employee hierarchy itself is a later phase and integrates via the shared
+// backend (miirra-api), never app-to-app.
+
+export const walletProfiles = schema.table(
+  'wallet_profiles',
+  {
+    userId: text('user_id').primaryKey(),
+    /** individual | organization */
+    accountType: text('account_type').$type<'individual' | 'organization'>().notNull().default('individual'),
+    /** External org/vendor id, when the account is an organization. */
+    orgId: text('org_id'),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [index('wallet_profiles_org_idx').on(t.orgId)],
+);
+
 // ── Wallet transactions (queryable per-account mirror of the ledger) ──────────
 // TigerBeetle is the ledger of record, but you can't scan it for history on
 // every request. Every posted/pending movement is ALSO written here, one row
