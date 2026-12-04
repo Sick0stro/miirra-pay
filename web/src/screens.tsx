@@ -55,13 +55,13 @@ export function CardHome() {
       <Button variant="secondary" onClick={() => go('checkout')}><Icon name="qr" className="h-4 w-4" /> {t('payAtStore')}</Button>
 
       {balance?.kyc && !balance.kyc.verified && (
-        <Card className="mt-3 flex items-center gap-3 !border-amber-200 !bg-amber-50" onClick={() => go('verify')}>
-          <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-amber-100 text-amber-600"><Icon name="face" className="h-5 w-5" /></span>
+        <Card className="mt-3 flex items-center gap-3" onClick={() => go('verify')}>
+          <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="face" className="h-5 w-5" /></span>
           <span className="flex-1">
-            <span className="block text-[14px] font-bold text-ink">{ar ? 'تحقق من هويتك' : 'Verify your identity'}</span>
-            <span className="block text-[12px] text-ink2">{ar ? 'ارفع حد 299 د.ل / 24 ساعة' : 'Lift the 299 LYD / 24h limit'}</span>
+            <span className="block text-[14px] font-bold text-ink">{ar ? 'أكّد أنّها أنت' : 'Confirm it’s you'}</span>
+            <span className="block text-[12px] text-ink2">{ar ? 'افتح حدوداً أعلى — نحو دقيقتين فقط' : 'Unlock higher limits — about 2 minutes'}</span>
           </span>
-          <Icon name="chevron" className="h-4 w-4 text-ink3" />
+          <span className="rounded-full bg-brand px-3 py-1.5 text-[12px] font-bold text-white">{ar ? 'ابدأ' : 'Start'}</span>
         </Card>
       )}
 
@@ -290,14 +290,33 @@ export function Withdraw() {
 
 // ── 5. Keypad home (Pay tab) ──────────────────────────────────────────────────
 export function KeypadHome() {
-  const { lang, balance, go, showToast, setDraftAmountMinor, userName } = useApp();
+  const { lang, balance, go, showToast, setDraftAmountMinor, initiatePayment, userName, scannedRecipient, setScannedRecipient } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [entry, setEntry] = useState('');
   const amount = parseFloat(entry || '0');
+  const pay = () => {
+    if (amount <= 0) return showToast(t('amount'));
+    if (scannedRecipient) {
+      // QR send: recipient came from the scanned code — send straight to review.
+      initiatePayment({ amountMinor: toMinor(amount), recipient: scannedRecipient, note: '', source: 'keypad' });
+      setScannedRecipient(null);
+    } else {
+      setDraftAmountMinor(toMinor(amount));
+      go('recipient');
+    }
+  };
   return (
     <div className="flex min-h-[70vh] flex-col px-1 pb-28">
       <TopBar right={<button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'} className="active:scale-95 transition"><Avatar name={userName} size={40} /></button>} />
+      {scannedRecipient && (
+        <div className="mb-2 flex items-center justify-center">
+          <span className="inline-flex items-center gap-2 rounded-full bg-brandsoft text-brand px-3 py-1.5 text-[12px] font-semibold">
+            {ar ? 'إلى' : 'To'}: <span dir="ltr" className="truncate max-w-[180px]">{scannedRecipient.name}</span>
+            <button onClick={() => setScannedRecipient(null)} aria-label="clear" className="text-brand/70">✕</button>
+          </span>
+        </div>
+      )}
       <div className="mb-2 flex items-center justify-center">
         <div className="rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-semibold text-ink2">
           <Money minor={balance?.availableMinor ?? 0} />
@@ -318,8 +337,7 @@ export function KeypadHome() {
       <div className="mx-auto mt-5 grid w-full max-w-[320px] grid-cols-3 gap-2">
         <button onClick={() => go('request')} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl border border-line bg-white text-[12px] font-semibold text-ink2"><Icon name="down" className="h-5 w-5" />{t('request')}</button>
         <button onClick={() => go('scanQr')} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl border border-line bg-white text-[12px] font-semibold text-ink2"><Icon name="qr" className="h-5 w-5" />{t('qr')}</button>
-        <button onClick={() => { if (amount <= 0) return showToast(t('amount')); setDraftAmountMinor(toMinor(amount)); go('recipient'); }}
-          className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl bg-brand text-[12px] font-bold text-white"><Icon name="send" className="h-5 w-5" />{t('payNow')}</button>
+        <button onClick={pay} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl bg-brand text-[12px] font-bold text-white"><Icon name="send" className="h-5 w-5" />{t('payNow')}</button>
       </div>
     </div>
   );
@@ -327,20 +345,31 @@ export function KeypadHome() {
 
 // ── 6. Scan QR ─────────────────────────────────────────────────────────────────
 export function ScanQr() {
-  const { lang, go, setDraftAmountMinor, showToast, userName, userId } = useApp();
+  const { lang, go, setDraftAmountMinor, setScannedRecipient, showToast, userName, userId } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [mode, setMode] = useState<'scan' | 'my'>('scan');
   const cam = useCamera();
   const autoRef = useRef(false);
-  const simulate = () => { setDraftAmountMinor(toMinor(12.5)); showToast(ar ? 'تم قراءة الرمز' : 'QR read · 12.50 LYD'); go('recipient'); };
+  // A scanned Miirra QR carries the recipient: miirra-pay:/@<userId>[#amount]
+  const applyScan = (raw: string): boolean => {
+    const m = /miirra-pay:\/@([A-Za-z0-9_-]+)(?:#(\d+(?:\.\d+)?))?/i.exec(raw.trim());
+    if (!m) return false;
+    const target = m[1];
+    const amt = m[2] ? toMinor(parseFloat(m[2])) : 0;
+    setScannedRecipient({ userId: target, name: target });
+    if (amt > 0) setDraftAmountMinor(amt);
+    showToast(ar ? 'تم قراءة رمز المستلم' : 'Recipient QR read · enter amount');
+    go('keypad');
+    return true;
+  };
   useEffect(() => {
     if (cam.state !== 'on' || mode !== 'scan') return;
     let stop = false;
     const id = setInterval(async () => {
       if (stop || autoRef.current || !cam.ref.current) return;
       const v = await detectQr(cam.ref.current);
-      if (v) { autoRef.current = true; simulate(); }
+      if (v && applyScan(v)) autoRef.current = true;
     }, 600);
     return () => { stop = true; clearInterval(id); };
   }, [cam.state, mode]);
@@ -362,12 +391,13 @@ export function ScanQr() {
             </div>
             {cam.state === 'denied' && <div className="absolute inset-x-0 bottom-2 text-center text-[11px] text-white/70">{t('cameraDenied')}</div>}
           </div>
-          <div className="mt-4"><Button onClick={simulate}>{ar ? 'محاكاة المسح' : 'Simulate scan'}</Button></div>
+          <p className="mt-3 text-center text-[12px] text-ink2">{ar ? 'امسح رمز المستلم لملء المبلغ والإرسال' : 'Scan a recipient QR to send LYD'}</p>
         </>
       ) : (
         <Card className="text-center">
-          <div className="mx-auto mb-3 h-56 w-56 rounded-2xl bg-white p-4 border border-line"><QRCodeSVG value={link} size={192} /></div>
+          <div className="mx-auto mb-3 h-56 w-56 rounded-2xl bg-white p-4 border border-line"><QRCodeSVG value={link} size={192} level="M" includeMargin /></div>
           <div className="font-bold text-ink" dir="ltr">@{userName}</div>
+          <div className="truncate text-[11px] text-ink2" dir="ltr">{userId}</div>
           <div className="text-[12px] text-ink2">{ar ? 'امسح لإرسال الأموال لي' : 'Scan to send me money'}</div>
         </Card>
       )}
@@ -586,13 +616,13 @@ export function VerifyScreen() {
         <span className={`mx-auto mb-3 grid h-20 w-20 place-items-center rounded-full ${verified ? 'bg-successsoft text-success' : 'bg-brandsoft text-brand'}`}>
           <Icon name={verified ? 'check' : 'face'} className="h-10 w-10" />
         </span>
-        <div className="text-[16px] font-bold text-ink">{verified ? (ar ? 'تم التحقق' : 'Verified') : (ar ? 'غير متحقق' : 'Not verified')}</div>
-        <p className="mt-1 text-[13px] text-ink2">{ar ? 'أكمل التحقق لرفع حد 299 د.ل / 24 ساعة.' : 'Complete verification to lift the 299 LYD / 24h limit.'}</p>
+        <div className="text-[16px] font-bold text-ink">{verified ? (ar ? 'تم التحقق' : 'Verified') : (ar ? 'لنتأكّد أنّها أنت' : 'Let’s confirm it’s you')}</div>
+        <p className="mt-1 text-[13px] text-ink2">{verified ? (ar ? 'شكراً لك — حدودك أعلى الآن.' : 'Thanks — your limits are lifted.') : (ar ? 'خطوة سريعة وآمنة عبر Didit — نحو دقيقتين. يرفع حد 299 د.ل / 24 ساعة.' : 'A quick, secure step via Didit — about 2 minutes. It lifts the 299 LYD / 24h limit.')}</p>
       </Card>
 
       {!verified && (
         <>
-          <div className="mt-4"><Button onClick={start} disabled={busy}>{busy && <Spinner className="h-4 w-4" />} {ar ? 'بدء التحقق (Didit)' : 'Start verification (Didit)'}</Button></div>
+          <div className="mt-4"><Button onClick={start} disabled={busy}>{busy && <Spinner className="h-4 w-4" />} {ar ? 'تحقق الآن · دقيقتان' : 'Verify now · about 2 min'}</Button></div>
           {session?.id && (
             <Card className="mt-3">
               <div className="text-[12px] font-semibold text-ink2">{ar ? 'جلسة التحقق' : 'Verification session'}</div>

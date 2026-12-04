@@ -73,6 +73,10 @@ interface AppState {
   draftAmountMinor: number;
   setDraftAmountMinor: (n: number) => void;
 
+  /** Recipient captured from a scanned Miirra QR (real handoff between users). */
+  scannedRecipient: { userId: string; name: string } | null;
+  setScannedRecipient: (r: { userId: string; name: string } | null) => void;
+
   userName: string;
   userId: string;
   demo: boolean;
@@ -99,6 +103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastReceipt, setLastReceipt] = useState<Flow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [draftAmountMinor, setDraftAmountMinor] = useState(0);
+  const [scannedRecipient, setScannedRecipient] = useState<{ userId: string; name: string } | null>(null);
   const [userName, setUserName] = useState('Miirra user');
   const [userId, setUserId] = useState('');
   const [demo, setDemo] = useState(false);
@@ -226,7 +231,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toast, showToast,
     draftAmountMinor, setDraftAmountMinor,
     userName, userId, demo,
-  }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId, demo]);
+      scannedRecipient, setScannedRecipient,
+  }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId, demo, scannedRecipient]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
