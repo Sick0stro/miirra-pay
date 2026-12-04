@@ -43,6 +43,22 @@ import { parse } from '../validate';
  *    rolls back the payment on a notification failure).
  */
 
+/** Shape Clerk user rows into the directory payload both browse and search use. */
+function shapeUsers(rows: any[] | null | undefined, meId: string) {
+  const seen = new Set<string>();
+  return (rows ?? [])
+    .filter((u) => u && u.id !== meId && !seen.has(u.id) && seen.add(u.id))
+    .slice(0, 20)
+    .map((u) => ({
+      userId: u.id,
+      name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || 'Miirra user',
+      username: u.username ?? null,
+      phone: (u.phone_numbers?.[0]?.phone_number ?? null),
+      email: (u.email_addresses?.[0]?.email_address ?? null),
+      imageUrl: u.image_url ?? null,
+    }));
+}
+
 const ResolveSchema = z.object({
   /** Phone, IBAN, NAD alias, or a scanned NUMO/QR payload string. */
   query: z.string().min(3),
@@ -236,10 +252,15 @@ walletsRoute.get('/org/members', requireAuth, async (c) => {
 //   1. query=<what the user typed>        — phone fragment, @handle, exact id
 //   2. phone_number=<normalized E.164>    — when the typed number is local-format
 //   3. paged list + local name match      — so "Ahmed" finds Ahmed
+//
+// With NO `q` the endpoint browses the directory instead of searching it: the
+// "All contacts" sheet needs a real list of Miirra users, not the fake seeded
+// contacts the Recipient screen used to show. Bounded, self-excluded.
 walletsRoute.get('/users', requireAuth, async (c) => {
   const q = (c.req.query('q') ?? '').trim();
   const me = userOf(c);
-  if (q.length < 2) throw badRequest('Search term too short', 'query_short');
+  const browsing = q.length === 0;
+  if (!browsing && q.length < 2) throw badRequest('Search term too short', 'query_short');
 
   const secret = c.env.CLERK_SECRET_KEY;
   if (!secret) {
@@ -250,6 +271,18 @@ walletsRoute.get('/users', requireAuth, async (c) => {
   const CH = { authorization: 'Bearer ' + secret };
 
   let rows: any[] = [];
+  // Browse mode: one bounded page of the cohort, newest first.
+  if (browsing) {
+    try {
+      const r = await fetch('https://api.clerk.com/v1/users?limit=50&order_by=-created_at', { headers: CH });
+      if (r.ok) {
+        const j: any = await r.json();
+        rows = Array.isArray(j) ? j : (j.data ?? []);
+      }
+    } catch { /* directory outage → empty */ }
+    return c.json({ users: shapeUsers(rows, me.id), configured: true, browsing: true });
+  }
+
   const clerkList = async (params: Record<string, string>) => {
     try {
       const r = await fetch(`https://api.clerk.com/v1/users?${new URLSearchParams({ limit: '20', ...params })}`, { headers: CH });
@@ -295,19 +328,7 @@ walletsRoute.get('/users', requireAuth, async (c) => {
     }
   }
 
-  const seen = new Set<string>();
-  const users = rows
-    .filter((u) => u && u.id !== me.id && !seen.has(u.id) && seen.add(u.id))
-    .slice(0, 20)
-    .map((u) => ({
-      userId: u.id,
-      name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || 'Miirra user',
-      username: u.username ?? null,
-      phone: (u.phone_numbers?.[0]?.phone_number ?? null),
-      email: (u.email_addresses?.[0]?.email_address ?? null),
-      imageUrl: u.image_url ?? null,
-    }));
-  return c.json({ users, configured: true });
+  return c.json({ users: shapeUsers(rows, me.id), configured: true, browsing: false });
 });
 
 // ── GET /api/wallets/activity ─────────────────────────────────────────────────

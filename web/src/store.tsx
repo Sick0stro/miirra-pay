@@ -88,7 +88,13 @@ const EMPTY_FLOW: Flow = { step: 'idle', amountMinor: 0, recipient: { name: '' }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>((localStorage.getItem('mp_lang') as Lang) || 'en');
-  const [authed, setAuthed] = useState(() => isAuthed() && localStorage.getItem('mp_clerk') !== '1');
+  // A stored token restores the session on reload in BOTH modes. `mp_clerk`
+  // records that this build has Clerk configured; it used to gate `authed`,
+  // which made every production reload show the sign-in screen even with a
+  // valid token. Clerk mode now handles its own sign-in (the ClerkGate mints a
+  // fresh token once Clerk reports isSignedIn) and only uses the flag to decide
+  // whether a 401 is a real sign-out or a short-lived token refresh.
+  const [authed, setAuthed] = useState(() => isAuthed());
   const [balance, setBalance] = useState<Balance | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [rails, setRails] = useState<Rail[]>([]);

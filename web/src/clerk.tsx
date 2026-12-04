@@ -59,7 +59,12 @@ function ClerkInner() {
   useEffect(() => {
     if (!isSignedIn) return;
     let cancelled = false;
-    (async () => {
+
+    // Mint + STORE a fresh Clerk token. Clerk session JWTs live ~60s, but the
+    // API client reads the token from localStorage, so a stale token is what
+    // made the app look signed-out every minute. Re-mint on an interval while
+    // the Clerk session is live so stored auth stays valid.
+    const mint = async () => {
       try {
         const token = await getToken();
         if (token && !cancelled) {
@@ -68,9 +73,12 @@ function ClerkInner() {
           // organizations arrive with the separate Miirra Business upgrade.
           api.profile({ accountType: 'individual' }).catch(() => {});
         }
-      } catch { /* retry next render */ }
-    })();
-    return () => { cancelled = true; };
+      } catch { /* retry next tick */ }
+    };
+
+    void mint();
+    const id = window.setInterval(mint, 45_000);
+    return () => { cancelled = true; window.clearInterval(id); };
   }, [isSignedIn, getToken, signIn]);
 
   if (isSignedIn) return <div className="auth-screen"><div className="h-10 w-10 spin rounded-full border-2 border-white/30 border-t-white" /></div>;

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { UserProfile } from '@clerk/react';
-import { useApp, CONTACTS } from './store';
+import { useApp } from './store';
 import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity, type CardTier } from './lib';
 import {
   Icon, Money, Button, Input, Card, ListRow, Avatar, Chip, EmptyState, Skeleton, ErrorState,
@@ -23,6 +23,19 @@ export function CardHome() {
   const avail = balance?.availableMinor ?? 0;
   const rows = showAll ? activity : activity.slice(0, 6);
 
+  // "This week" delta: the net of the caller's own settled movements in the last
+  // 7 days, from the same feed the activity list renders — so the headline and
+  // the list can never disagree.
+  const week = useMemo(() => {
+    const since = Date.now() - 7 * 86_400_000;
+    let net = 0;
+    for (const a of activity) {
+      if (a.createdAt < since || a.pending) continue;
+      net += (a.direction === 'in' ? 1 : -1) * (a.amountMinor - (a.feeMinor || 0));
+    }
+    return { net, count: activity.filter((a) => a.createdAt >= since).length };
+  }, [activity]);
+
   return (
     <div className="px-1 pb-28">
       {offline && <OfflineBanner lang={lang} />}
@@ -34,6 +47,19 @@ export function CardHome() {
         {loading && !balance
           ? <div className="skeleton mt-2 h-10 w-3/5" />
           : <Money minor={avail} className="text-[42px] font-extrabold leading-none tracking-tight text-ink" />}
+
+        {/* Weekly change — direction is stated in words AND shown with an icon,
+            never by colour alone. */}
+        <div className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-bold ${
+          week.net > 0 ? 'bg-successsoft text-success' : week.net < 0 ? 'bg-canvas text-ink2' : 'bg-canvas text-ink3'}`}>
+          <Icon name={week.net > 0 ? 'up' : week.net < 0 ? 'down' : 'activity'} className="h-3.5 w-3.5" />
+          {week.net === 0
+            ? (ar ? `لا تغيير هذا الأسبوع · ${week.count} حركة` : `No change this week · ${week.count} moves`)
+            : (ar
+                ? `${week.net > 0 ? '↑' : '↓'} ${fmtMinor(Math.abs(week.net))} هذا الأسبوع`
+                : `${week.net > 0 ? '+' : '−'}${fmtMinor(Math.abs(week.net))} this week`)}
+        </div>
+
         {!!balance?.pendingMinor && <div className="mt-2 text-[13px] text-ink2">{t('pending')}: <Money minor={balance.pendingMinor} /></div>}
         {balance?.source === 'tigerbeetle' && (
           <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-successsoft text-success px-2.5 py-1 text-[11px] font-bold">
@@ -406,18 +432,23 @@ export function ScanQr() {
 }
 
 // ── 7. Recipient & note ────────────────────────────────────────────────────────
+type DirUser = { userId: string; name: string; username?: string | null; phone?: string | null; email?: string | null; imageUrl?: string | null };
+
 export function Recipient() {
-  const { lang, go, initiatePayment, draftAmountMinor } = useApp();
+  const { lang, go, initiatePayment, draftAmountMinor, activity } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [q, setQ] = useState('');
   const [note, setNote] = useState('');
-  const [results, setResults] = useState<Array<{ userId: string; name: string; username?: string | null; phone?: string | null; email?: string | null; imageUrl?: string | null }>>([]);
+  const [results, setResults] = useState<DirUser[]>([]);
+  const [all, setAll] = useState<DirUser[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const debounce = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(debounce.current), []);
+
   const onQuery = (v: string) => {
     setQ(v);
     window.clearTimeout(debounce.current);
@@ -433,8 +464,42 @@ export function Recipient() {
     }, 350);
   };
 
-  const payUser = (u: { userId: string; name: string }) =>
+  // "All contacts" browses the real Miirra directory (never a fake seeded list).
+  const browseAll = async () => {
+    setBrowsing(true);
+    try { const j = await api.users(''); setAll(j.users || []); } catch { setAll([]); }
+    finally { setBrowsing(false); }
+  };
+
+  // "Recent" is derived from the caller's own money movement — real people they
+  // have actually paid or been paid by, newest first. Nothing is invented. The
+  // sub-line says HOW they last moved money with that person, which is the
+  // useful part of a recents row; the raw id would just be noise.
+  const recent = useMemo(() => {
+    const seen = new Map<string, { u: DirUser; at: number; direction: Activity['direction'] }>();
+    for (const a of activity) {
+      const c = a.counterparty;
+      if (!c?.userId || seen.has(c.userId)) continue;
+      seen.set(c.userId, {
+        u: { userId: c.userId, name: c.name || 'Miirra user' },
+        at: a.createdAt,
+        direction: a.direction,
+      });
+      if (seen.size >= 8) break;
+    }
+    return [...seen.values()];
+  }, [activity]);
+
+  const payUser = (u: DirUser) =>
     initiatePayment({ amountMinor: draftAmountMinor, recipient: { userId: u.userId, name: u.name }, note, source: 'keypad' });
+
+  const userRow = (u: DirUser) => (
+    <ListRow key={u.userId} onClick={() => payUser(u)}
+      leading={<Avatar name={u.name} imageUrl={u.imageUrl ?? undefined} />}
+      title={u.name}
+      meta={<span dir="ltr">{u.username ? '@' + u.username : (u.phone || u.userId || '')}</span>}
+      trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />
+  );
 
   return (
     <Screen title={t('recipient')} back={() => go('keypad')}>
@@ -450,42 +515,66 @@ export function Recipient() {
         </div>
       </Card>
 
+      {/* ── Search results ─────────────────────────────────────────────────── */}
       {results.length > 0 && (
         <>
-          <div className="mb-2 px-1 text-[12px] font-semibold text-ink2">{ar ? 'نتائج البحث' : 'People'}</div>
-          <div className="space-y-2">
-            {results.map((u) => (
-              <ListRow key={u.userId} onClick={() => payUser(u)}
-                leading={<Avatar name={u.name} imageUrl={u.imageUrl ?? undefined} />}
-                title={u.name}
-                meta={<span dir="ltr">{u.username ? '@' + u.username : (u.phone || u.userId || '')}</span>}
-                trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />
-            ))}
-          </div>
+          <SectionLabel>{ar ? 'نتائج البحث' : 'People'}</SectionLabel>
+          <div className="space-y-2">{results.map(userRow)}</div>
         </>
       )}
-
       {searched && results.length === 0 && !searching && (
         <EmptyState icon="user" title={ar ? 'لا توجد نتائج' : 'No one found'}
           sub={ar ? 'تأكد من الرقم، أو اطلب من المستخدم رمز QR الخاص به.' : 'Check the number, or ask them for their QR.'} />
       )}
 
-      {!searched && CONTACTS.length > 0 && (
+      {/* ── No query: real recent contacts, then the browseable directory ──── */}
+      {!searched && (
         <>
-          <div className="mb-2 px-1 text-[12px] font-semibold text-ink2">{ar ? 'جهات اتصال' : 'Contacts'}</div>
-          <div className="space-y-2">
-            {CONTACTS.map((c) => (
-              <ListRow key={c.userId} onClick={() => initiatePayment({ amountMinor: draftAmountMinor, recipient: c, note, source: 'keypad' })}
-                leading={<Avatar name={c.name} />}
-                title={c.name} meta={<span dir="ltr">{c.handle}</span>}
-                trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />
-            ))}
+          {recent.length > 0 && (
+            <>
+              <SectionLabel>{ar ? 'حديثاً' : 'Recent'}</SectionLabel>
+              <div className="mb-4 space-y-2">
+                {recent.map(({ u, at, direction }) => (
+                  <ListRow key={`r-${u.userId}`} onClick={() => payUser(u)}
+                    leading={<Avatar name={u.name} />}
+                    title={u.name}
+                    meta={<span>{direction === 'in'
+                      ? (ar ? 'استلمت منه · ' : 'Received from ') + timeAgo(at, ar)
+                      : (ar ? 'أرسلت له · ' : 'Sent to ') + timeAgo(at, ar)}</span>}
+                    trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-[12px] font-semibold text-ink2">{ar ? 'جميع المستخدمين' : 'All Miirra users'}</span>
+            {!all.length && (
+              <button onClick={browseAll} className="text-[12px] font-semibold text-brand">
+                {browsing ? <Spinner className="h-3 w-3" /> : (ar ? 'تصفّح' : 'Browse')}
+              </button>
+            )}
           </div>
+
+          {browsing && !all.length && <Skeleton rows={3} />}
+          {!browsing && all.length === 0 && (
+            <Card className="mb-4">
+              <div className="text-[13px] font-semibold text-ink">{ar ? 'اعرض كل مستخدمي ميرا' : 'See everyone on Miirra'}</div>
+              <div className="mt-0.5 text-[12px] text-ink2">{ar ? 'ابحث بالاسم أو الهاتف أو المعرّف، أو تصفّح القائمة.' : 'Search by name, phone or id — or browse the list.'}</div>
+              <div className="mt-3"><Button variant="secondary" onClick={browseAll} disabled={browsing}>{ar ? 'تصفّح المستخدمين' : 'Browse Miirra users'}</Button></div>
+            </Card>
+          )}
+          {all.length > 0 && <div className="space-y-2">{all.map(userRow)}</div>}
         </>
       )}
+
       <div className="mt-4"><Input label={t('note')} value={note} onChange={setNote} /></div>
     </Screen>
   );
+}
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return <div className="mb-2 px-1 text-[12px] font-semibold text-ink2">{children}</div>;
 }
 
 // ── 8. Review + Slide to Pay ───────────────────────────────────────────────────
@@ -553,7 +642,7 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
       leading={<span className={`grid h-10 w-10 place-items-center rounded-full ${incoming ? 'bg-successsoft text-success' : 'bg-canvas text-ink2'}`}>
         <Icon name={incoming ? 'down' : 'up'} className="h-5 w-5" /></span>}
       title={<> {who} <span className="text-[11px] font-medium text-ink3">· {label}</span> </>}
-      meta={<>{timeAgo(a.createdAt)}{a.pending ? ' · ' + t('pending') : ''} <span className="text-ink3">· {a.status}</span> </>}
+      meta={<>{timeAgo(a.createdAt, ar)}{a.pending ? ' · ' + t('pending') : ''} <span className="text-ink3">· {a.status}</span> </>}
       trailing={<span className={`text-[15px] font-extrabold ${incoming ? 'text-success' : 'text-ink'}`}>
         {incoming ? '+' : '−'}{fmtMid(a)}</span>} />
   );
@@ -841,12 +930,13 @@ function parseIban(text: string): string | null {
   const m = clean.match(/LY\d{2}(?: ?[A-Z0-9]{4}){2,}(?: ?[A-Z0-9]{1,4})?/);
   return m ? m[0].replace(/ /g, '') : null;
 }
-function timeAgo(ms: number): string {
+/** Relative time, localized. Arabic uses the short Arabic unit words. */
+function timeAgo(ms: number, ar = false): string {
   const d = Math.max(0, Date.now() - ms);
   const m = Math.floor(d / 60000);
-  if (m < 1) return 'now';
-  if (m < 60) return m + 'm';
+  if (m < 1) return ar ? 'الآن' : 'now';
+  if (m < 60) return ar ? `قبل ${m} د` : m + 'm';
   const h = Math.floor(m / 60);
-  if (h < 24) return h + 'h';
-  return Math.floor(h / 24) + 'd';
+  if (h < 24) return ar ? `قبل ${h} س` : h + 'h';
+  return ar ? `قبل ${Math.floor(h / 24)} ي` : Math.floor(h / 24) + 'd';
 }
