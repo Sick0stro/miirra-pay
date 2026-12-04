@@ -12,6 +12,7 @@ import { depositReference, uuid } from '../ids';
 import { parse } from '../validate';
 import { listRails, isRailLive, type TopUpRail } from '../topup-rails';
 import { checkTopUp, tierLimits, type KycTier } from '../risk-policy';
+import { kycStatus } from '../kyc';
 
 /**
  * Top-ups — the Bank/LYPay → Miirra inbound funding flow.
@@ -33,7 +34,12 @@ const InitiateSchema = z.object({
   amountMinor: z.number().int().positive(),
   /** Which rail the user is topping up through (default bank_transfer). */
   rail: z.string().optional().default('bank_transfer'),
-  /** The user's KYC tier (drives the risk caps); defaults to SDD. */
+  /**
+   * The user's KYC tier (drives the risk caps). DEV-ONLY override: honored
+   * solely when AUTH_DEV_MODE=1 so local + E2E suites can drive a tier without
+   * a real Didit approval. In production the server derives the tier from the
+   * user's KYC record and this value is ignored.
+   */
   tier: z.enum(['SDD', 'CDD', 'EDD']).optional().default('SDD'),
 });
 
@@ -57,7 +63,13 @@ topupsRoute.post('/initiate', requireAuth, async (c) => {
   }
 
   // Tier risk caps (Risk Policy v1.0): single top-up cap.
-  const tierCheck = checkTopUp(body.tier as KycTier, BigInt(body.amountMinor));
+  // The tier is the SERVER's KYC verdict, never the caller's word for it — a
+  // client-supplied `tier` would let any user raise their own cap. It is only
+  // honored in dev (AUTH_DEV_MODE=1) so the local/E2E suites can drive a tier
+  // without a real Didit approval; production always derives it.
+  const devMode = c.env.AUTH_DEV_MODE === '1';
+  const tier: KycTier = devMode ? (body.tier as KycTier) : (await kycStatus(db, user.id)).tier;
+  const tierCheck = checkTopUp(tier, BigInt(body.amountMinor));
   if (!tierCheck.ok) {
     throw conflict(tierCheck.reason, tierCheck.code);
   }

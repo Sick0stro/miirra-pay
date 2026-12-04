@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 
 import type { AppEnv } from '../env';
+import { requireAuth, userOf } from '../auth';
 import { getDb } from '../db';
 import { forbidden } from '../errors';
 import { uuid } from '../ids';
@@ -25,11 +26,15 @@ import { appendAudit } from '../audit';
  */
 export const devRoute = new Hono<AppEnv>();
 
-// Fail closed: only works in dev mode OR the CBL sandbox cohort.
+// Fail closed: local development ONLY.
+//
+// This is deliberately NOT gated on the CBL sandbox cohort. These endpoints
+// mint money and KYC verification, so a build that exposes them — even to an
+// authenticated pilot user — can lift its own limits. `CBL_SANDBOX_MODE` is a
+// separate, production-reachable knob with a different job (the perimeter gate
+// in src/cbl-perimeter.ts) and must not widen this one.
 devRoute.use('*', async (c, next) => {
-  const dev = (c.env.AUTH_DEV_MODE as string | undefined) === '1';
-  const sandbox = (c.env.CBL_SANDBOX_MODE as string | undefined) === '1';
-  if (!dev && !sandbox) {
+  if ((c.env.AUTH_DEV_MODE as string | undefined) !== '1') {
     throw forbidden('Dev endpoints are disabled');
   }
   await next();
@@ -40,8 +45,13 @@ const FaucetSchema = z.object({
   amountMinor: z.number().int().positive(),
 });
 
-devRoute.post('/faucet', async (c) => {
+devRoute.post('/faucet', requireAuth, async (c) => {
   const body = parse(FaucetSchema, await c.req.json());
+  // A caller may only fund THEMSELVES. Without this, an authenticated (or, in
+  // a misconfigured build, anonymous) caller could mint money into any user id.
+  if (body.userId !== userOf(c).id) {
+    throw forbidden('You may only fund your own account');
+  }
   const db = getDb(c.env.DATABASE_URL);
   const now = Date.now();
   const txId = uuid();
@@ -104,4 +114,48 @@ devRoute.post('/faucet', async (c) => {
   const availableMinor = Number(b.credits ?? 0) - Number(b.debits ?? 0);
 
   return c.json({ userId: body.userId, creditedMinor: body.amountMinor, availableMinor }, 201);
+});
+
+// ── POST /api/dev/kyc/approve ────────────────────────────────────────────────
+/**
+ * Mark a dev user as Didit-verified by writing an approved
+ * `wallet_kyc_documents` row — the SAME record a real Approved Didit webhook
+ * writes (see src/routes/didit-webhooks.ts). Without it a local user can never
+ * cross the 299 LYD / 24h KYC gate, so the local + eval suites can only exercise
+ * the sub-299 path. Gated by the same AUTH_DEV_MODE / sandbox middleware above.
+ */
+const KycApproveSchema = z.object({
+  userId: z.string().min(1),
+  docType: z.string().default('id_card'),
+});
+
+devRoute.post('/kyc/approve', requireAuth, async (c) => {
+  const body = parse(KycApproveSchema, await c.req.json());
+  // Verification is a statement about IDENTITY, so a caller may only verify
+  // THEMSELVES. An authenticated caller must not be able to mark another user
+  // as Didit-approved and lift that user's limits.
+  if (body.userId !== userOf(c).id) {
+    throw forbidden('You may only verify your own account');
+  }
+  const db = getDb(c.env.DATABASE_URL);
+  const now = Date.now();
+  const sessionId = `dev-kyc-${body.userId}`;
+
+  await db.execute(sql`
+    INSERT INTO miirra_pay.wallet_kyc_documents
+      (id, user_id, doc_type, status, didit_session_id, document_ref, metadata, created_at, updated_at)
+    VALUES (${uuid()}, ${body.userId}, ${body.docType}, 'approved', ${sessionId},
+            ${`dev:${sessionId}`}, ${JSON.stringify({ source: 'dev' })}, ${now}, ${now})
+    ON CONFLICT (didit_session_id) DO UPDATE
+      SET status = 'approved', updated_at = ${now}
+  `);
+  await appendAudit(db, {
+    actor: 'dev:kyc',
+    action: 'dev.kyc.approve',
+    entity: 'wallet_kyc_documents',
+    entityId: body.userId,
+    detail: JSON.stringify({ userId: body.userId, docType: body.docType }),
+  });
+
+  return c.json({ userId: body.userId, verified: true }, 201);
 });

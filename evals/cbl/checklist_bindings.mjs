@@ -18,6 +18,38 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', '..');
 
+// ── approved-host allow-list (A3) ─────────────────────────────────────────────
+// An approved host is one that may appear in a payment-path file WITHOUT being
+// an unapproved off-shore dependency. Every entry must carry a #RATIONALE and a
+// data-classification note, because the rule this feeds (Art. 7, 10(1)) is about
+// CUSTOMER MONEY and FINANCIAL DATA leaving the approved onshore perimeter.
+//
+// Identity resolution is separate from money movement: those calls carry a
+// search string (phone / @handle) and return a profile for the DIRECTORY, and
+// never touch a balance, a ledger account, or a transaction. They are listed
+// here explicitly — and only here — so adding a new offshore dependency is a
+// deliberate, reviewable act rather than a silent regex widening.
+const APPROVED_HOSTS = [
+  // Local dev / the standalone mock LYPay on :8799 and the Worker on :8791.
+  ...[
+    '127.0.0.1',
+    'localhost',
+  ].map((h) => ({ host: h, rationale: 'local dev + mock LYPay; no external egress' })),
+  // Didit — the KYC/KYB provider. Art. 9 identity infrastructure; the CBL
+  // dossier already names Didit as the approved verification vendor.
+  ...[
+    'verification.didit.me',
+    'apx.didit.me',
+  ].map((h) => ({ host: h, rationale: 'approved KYC/KYB verification vendor (dossier V1)' })),
+  // Clerk — the identity provider. IDENTITY DATA ONLY (name / @handle / phone /
+  // profile photo) for the user directory; it is never on the money path: no
+  // balance, ledger account, or transaction is ever sent to it.
+  {
+    host: 'api.clerk.com',
+    rationale: 'identity provider; user-directory lookup only, no financial data',
+  },
+];
+
 // ── forbidden-content rules ───────────────────────────────────────────────────
 // Each rule: a regex that, if found in a payment path, is a violation.
 // `scope` limits which files are scanned (payment paths only for crypto/LYD;
@@ -40,7 +72,11 @@ const FORBIDDEN = [
   {
     id: 'A3-offshore',
     label: 'No unapproved off-shore hosts in payment paths (Art. 7, 10(1))',
-    re: /https?:\/\/(?!127\.0\.0\.1|localhost|verification\.didit\.me|apx\.didit\.me)[a-z0-9.-]+\.(com|io|net|ai|dev|cloud|app)\b/i,
+    // Built from APPROVED_HOSTS above — any host NOT on that list is a hit.
+    re: new RegExp(
+      `https?:\\/\\/(?!(?:${APPROVED_HOSTS.map((a) => a.host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}))[a-z0-9.-]+\\.(com|io|net|ai|dev|cloud|app)\\b`,
+      'i',
+    ),
     scope: 'payments',
   },
 ];

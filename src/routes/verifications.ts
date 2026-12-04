@@ -48,6 +48,13 @@ verificationsRoute.post('/didit/session', requireAuth, async (c) => {
   if (!workflowId) {
     throw badRequest('No Didit workflow configured', 'no_workflow');
   }
+  // Fail closed on configuration: never call the vendor with an empty credential.
+  // Without a key there is no session to create, and the honest answer is a
+  // 400 the client can show — not a 403 translated upstream from a request that
+  // was never going to be authorized.
+  if (!c.env.DIDIT_API_KEY) {
+    throw badRequest('KYC provider is not configured for this environment', 'didit_not_configured');
+  }
 
   // vendor_data binds the Didit session to our entity. Use the platform user id
   // + vendor id so Didit's duplicate detection groups repeat verifications.

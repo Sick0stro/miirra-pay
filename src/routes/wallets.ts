@@ -70,7 +70,12 @@ const TransferSchema = z.object({
   note: z.string().optional(),
   /** Present when the client completed a Didit face check for this amount. */
   diditSessionId: z.string().optional(),
-  /** The sender's KYC tier (drives the risk caps); defaults to SDD. */
+  /**
+   * The sender's KYC tier (drives the risk caps). DEV-ONLY override: honored
+   * solely when AUTH_DEV_MODE=1 so local + E2E suites can drive a tier without
+   * a real Didit approval. In production the server derives the tier from the
+   * user's KYC record and this value is ignored.
+   */
   tier: z.enum(['SDD', 'CDD', 'EDD']).optional().default('SDD'),
 });
 
@@ -567,7 +572,14 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
   }
 
   // Tier risk cap (Risk Policy v1.0): SDD <= 150, CDD <= 1,000, EDD <= 10,000 LYD.
-  const tierCheck = checkP2pTransfer(body.tier as KycTier, BigInt(body.amountMinor));
+  // The tier is the SERVER's KYC verdict, never the caller's word for it — a
+  // client-supplied `tier` would let any user raise their own cap. It is only
+  // honored in dev (AUTH_DEV_MODE=1) so the local/E2E suites can drive a tier
+  // without a real Didit approval; production always derives it.
+  const kyc = await kycStatus(db, user.id);
+  const devMode = c.env.AUTH_DEV_MODE === '1';
+  const tier: KycTier = devMode ? (body.tier as KycTier) : kyc.tier;
+  const tierCheck = checkP2pTransfer(tier, BigInt(body.amountMinor));
   if (!tierCheck.ok) {
     throw badRequest(tierCheck.reason, tierCheck.code);
   }
@@ -640,6 +652,27 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
   const ledger = ledgerFromEnv(c.env);
   const senderAccount = await ledger.ensureAccount('user', user.id);
   const receiverAccount = await ledger.ensureAccount('user', receiverUserId);
+
+  // ── Available-funds check ────────────────────────────────────────────────
+  // A user may only send money they actually hold. The ledger of record is
+  // TigerBeetle, so the balance is read from it (posted credits − posted debits)
+  // and NOT from the Neon projection, which can lag a hot ledger by a write.
+  // In mock mode the in-memory ledger is per-request and cannot hold a balance
+  // between the faucet and this transfer, so the check is skipped there (same
+  // precedent as the withdrawal hold); production always enforces it.
+  const isMockLedger = c.env.LEDGER_MODE !== 'http' && !c.env.LEDGER_BRIDGE_URL;
+  if (!isMockLedger) {
+    const bal = await ledger.balances([senderAccount]);
+    const a = bal[0];
+    const available = (a?.credits_posted ?? 0n) - (a?.debits_posted ?? 0n);
+    const total = BigInt(body.amountMinor) + BigInt(body.feeMinor);
+    if (available < total) {
+      throw badRequest(
+        `Insufficient balance: you have ${formatLyd(Number(available < 0n ? 0n : available))}, need ${formatLyd(Number(total))}`,
+        'insufficient_balance',
+      );
+    }
+  }
 
   // Two-phase: create the pending chain.
   const txId = uuid();

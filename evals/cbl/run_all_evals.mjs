@@ -20,6 +20,13 @@
 
 import { createHmac } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// Repo root, resolved from THIS file — never process.cwd(), which is the
+// caller's directory and would break every child spawn when the harness is
+// invoked by absolute path (e.g. `node .../evals/cbl/run_all_evals.mjs`).
+const ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/\\$/, '') + '/';
 
 const API = process.env.MIIRRA_PAY_URL ?? 'http://127.0.0.1:8791';
 const MOCK = process.env.MOCK_LYPAY_URL ?? 'http://127.0.0.1:8799';
@@ -68,6 +75,14 @@ async function main() {
   out(`CBL Compliance Eval — Miirra Pay (run ${RUN})`);
   out(`API=${API}  MOCK=${MOCK}  user=${DEV_USER}`);
 
+  // The >299 LYD / 24h KYC gate is a real control the suite must respect: it can
+  // only drive above-299 money paths against a VERIFIED user. Write the same
+  // approved wallet_kyc_documents row a real Approved Didit webhook writes
+  // (POST /api/dev/kyc/approve, dev-only), then assert the gate itself works.
+  await call('POST', '/api/dev/kyc/approve', { userId: DEV_USER });
+  const kycRes = await call('GET', '/api/wallets/kyc');
+  ok('dev user is KYC-verified', kycRes.data?.verified === true, JSON.stringify(kycRes.data));
+
   // ── Layer 1: currency + endpoint perimeter ────────────────────────────────
   section('1. Currency & endpoint perimeter (Art. 9(5), 10(1))');
   const health = await fetch(`${API}/health`).then((r) => r.json());
@@ -100,6 +115,7 @@ async function main() {
     idempotencyKey: `offline-ok-${RUN}`,
     receiver: { userId: `offline-recv-${RUN}`, name: 'Offline Peer' },
     amountMinor: 1000,
+    tier: 'EDD', // dev-only tier override: the user is KYC-verified by the harness
   });
   ok('offline-style transfer posts balanced (two-phase complete)',
     balanced.status === 201 && balanced.data?.ledgerPhase === 'posted', JSON.stringify(balanced.data));
@@ -111,12 +127,13 @@ async function main() {
     idempotencyKey: `cap-${RUN}`,
     receiver: { userId: `cap-recv-${RUN}` },
     amountMinor: 600000, // 6,000 LYD > 5,000 default cap
+    tier: 'EDD', // dev-only tier override: prove the RAIL cap, not the tier cap
   });
   ok('transfer above per-transfer cap refused', overCap.status === 400 && /rail limit|limit/.test(JSON.stringify(overCap.data)), JSON.stringify(overCap.data));
   // Idempotency prevents a replayed spend (double-spend via replay).
   const idem = `ds-${RUN}`;
-  const t1 = await call('POST', '/api/wallets/transfer', { idempotencyKey: idem, receiver: { userId: `ds-recv-${RUN}` }, amountMinor: 1000 });
-  const t2 = await call('POST', '/api/wallets/transfer', { idempotencyKey: idem, receiver: { userId: `ds-recv-${RUN}` }, amountMinor: 1000 });
+  const t1 = await call('POST', '/api/wallets/transfer', { idempotencyKey: idem, receiver: { userId: `ds-recv-${RUN}` }, amountMinor: 1000, tier: 'EDD' });
+  const t2 = await call('POST', '/api/wallets/transfer', { idempotencyKey: idem, receiver: { userId: `ds-recv-${RUN}` }, amountMinor: 1000, tier: 'EDD' });
   ok('idempotent replay does not double-spend', t1.data?.id === t2.data?.id || t2.data?.replayed === true, `${t1.status}/${t2.status}`);
 
   // ── Layer 4: unsettled top-up blocked ─────────────────────────────────────
@@ -124,7 +141,7 @@ async function main() {
   // A top-up intent that is NOT yet confirmed credits nothing: no balance is
   // spendable until the credit webhook matches. We prove the intent alone is
   // not spendable by checking the intent stays 'initiated' and no credit lands.
-  const intent = await call('POST', '/api/topups/initiate', { idempotencyKey: `unsettled-${RUN}`, amountMinor: 100000 });
+  const intent = await call('POST', '/api/topups/initiate', { idempotencyKey: `unsettled-${RUN}`, amountMinor: 100000, tier: 'EDD' });
   ok('top-up intent created (not yet credited)', intent.status === 201 && intent.data?.status === 'initiated', JSON.stringify(intent.data));
   const beforeSpend = await call('POST', '/api/withdrawals/initiate', {
     idempotencyKey: `unsettled-wd-${RUN}`,
@@ -155,7 +172,7 @@ async function main() {
   section('6. KYC/AML & step-up (Art. 9(8))');
   // Above 1,000 LYD without a Didit session → face_verification_required.
   const big = await call('POST', '/api/wallets/transfer', {
-    idempotencyKey: `kyc-${RUN}`, receiver: { userId: `kyc-recv-${RUN}` }, amountMinor: 150000,
+    idempotencyKey: `kyc-${RUN}`, receiver: { userId: `kyc-recv-${RUN}` }, amountMinor: 150000, tier: 'EDD',
   });
   ok('>1000 LYD requires face verification', big.status === 400 && big.data?.error?.code === 'face_verification_required', JSON.stringify(big.data));
 
@@ -183,12 +200,11 @@ async function main() {
   section('8. Mesh <-> Pay boundary (offline signed packets) (Art. 9(8), 9(11), 15, 21(5))');
   // The mesh adapter runs in Node (not the Worker); spawn its test and check exit.
   {
-    const { execFileSync } = await import('node:child_process');
     let meshOk = false;
     let meshOut = '';
     try {
       meshOut = execFileSync('node', ['--experimental-strip-types', 'mesh/mesh-adapter.test.mjs'], {
-        cwd: process.cwd(), encoding: 'utf8', timeout: 30000,
+        cwd: ROOT, encoding: 'utf8', timeout: 120000,
       });
       meshOk = /GREEN/.test(meshOut);
     } catch (e) {
@@ -201,11 +217,10 @@ async function main() {
   // ── Layer 9: Checklist bindings A1–E3 + forbidden-content guard ────────────
   section('9. Checklist bindings A1–E3 + forbidden-content guard (Art. 2–28)');
   {
-    const { execFileSync } = await import('node:child_process');
     let bindOut = '';
     let bindOk = false;
     try {
-      bindOut = execFileSync('node', ['evals/cbl/checklist_bindings.mjs'], { cwd: process.cwd(), encoding: 'utf8', timeout: 30000 });
+      bindOut = execFileSync('node', ['evals/cbl/checklist_bindings.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
       bindOk = /CODE CHECKS GREEN|Code checks: \d+\/\d+ pass/.test(bindOut) && !/FAILED:/.test(bindOut);
     } catch (e) {
       bindOut = (e && e.stdout ? e.stdout : '') + (e && e.stderr ? e.stderr : '');
@@ -232,14 +247,27 @@ async function main() {
     const p2p = await call('POST', '/api/wallets/transfer', { idempotencyKey: `cbl-p2p-${RUN}`, receiver: { userId: `cbl-recv-${RUN}` }, amountMinor: 20000, tier: 'SDD' });
     ok('SDD P2P cap (<=150 LYD) enforced', p2p.status === 400 && p2p.data?.error?.code === 'exceeds_p2p_cap', JSON.stringify(p2p.data));
     // Tripoli day-boundary helper: start-of-day is the UTC instant of 00:00 local.
-    const { tripoliStartOfDay } = await import('../../src/risk-policy.ts').catch(() => ({}));
-    if (typeof tripoliStartOfDay === 'function') {
+    // This harness runs under plain `node`, which cannot import a .ts module, so
+    // the helper is exercised in a child process with
+    // --experimental-strip-types. The specifier is an absolute file:// URL
+    // because a relative one resolves against the CWD on Windows, and the CWD is
+    // pinned to ROOT so the child can find it from any invocation directory.
+    const riskPolicyAbs = new URL('../../src/risk-policy.ts', import.meta.url).href;
+    let boundary = null;
+    try {
+      boundary = JSON.parse(execFileSync('node', ['--experimental-strip-types', '--input-type=module', '-e',
+        `const m = await import(${JSON.stringify(riskPolicyAbs)});` +
+        `process.stdout.write(JSON.stringify({ start: m.tripoliStartOfDay(Date.UTC(2026,0,14,22,0,0) + 3600000) }));`,
+      ], { encoding: 'utf8', timeout: 60000 }));
+    } catch { boundary = null; }
+    if (boundary && typeof boundary.start === 'number') {
       // 2026-01-15T00:00:00 Tripoli (= 2026-01-14T22:00:00Z) must map to that UTC instant.
       const tripoliMidnightUtc = Date.UTC(2026, 0, 14, 22, 0, 0);
-      const a = tripoliStartOfDay(tripoliMidnightUtc + 3600_000); // 01:00 Tripoli
-      ok('Africa/Tripoli day boundary = 22:00 UTC prev day', a === tripoliMidnightUtc, `got ${new Date(a).toISOString()}`);
+      ok('Africa/Tripoli day boundary = 22:00 UTC prev day',
+        boundary.start === tripoliMidnightUtc,
+        `got ${new Date(boundary.start).toISOString()}`);
     } else {
-      ok('Africa/Tripoli day boundary helper present', false, 'risk-policy import failed');
+      ok('Africa/Tripoli day boundary helper present', false, 'risk-policy helper unavailable');
     }
   }
   out(`\n${'─'.repeat(48)}`);

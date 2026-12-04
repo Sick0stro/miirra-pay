@@ -14,7 +14,10 @@
  * numeric controls below are taken as authoritative.
  */
 
-import { MINOR_UNITS_PER_MAJOR } from './money';
+// Explicit .ts extension: the CBL eval harness loads this module directly with
+// node --experimental-strip-types, whose ESM resolver requires the extension
+// (wrangler/esbuild resolves both forms).
+import { MINOR_UNITS_PER_MAJOR } from './money.ts';
 
 const L = (lyd: number): bigint => BigInt(Math.round(lyd * MINOR_UNITS_PER_MAJOR));
 

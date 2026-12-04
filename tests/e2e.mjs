@@ -82,18 +82,27 @@ async function webhook(event) {
 async function main() {
   console.log(`\nMiirra Pay E2E — run ${RUN}\n`);
 
-  // 0. health
+  // 0. health + dev KYC fixture
   console.log('0. health');
   const health = await fetch(`${API}/health`).then((r) => r.json());
   ok('health ok', health.ok === true);
   const me = await call('GET', '/v1/me');
   ok('auth resolves dev user', me.status === 200 && me.data?.id === DEV_USER, `got ${me.status}`);
 
+  // The >299 LYD / 24h gate is a real control, so the flow below can only run
+  // against a VERIFIED user. Write the same approved wallet_kyc_documents row a
+  // real Approved Didit webhook writes (POST /api/dev/kyc/approve, dev-only).
+  const kycApprove = await call('POST', '/api/dev/kyc/approve', { userId: DEV_USER });
+  ok('dev user is KYC-verified', kycApprove.status === 201, `got ${kycApprove.status}: ${JSON.stringify(kycApprove.data)}`);
+  const kyc = await call('GET', '/api/wallets/kyc');
+  ok('kyc endpoint reports verified', kyc.data?.verified === true, JSON.stringify(kyc.data));
+
   // 1. top-up
   console.log('\n1. top-up credit');
   const topupInit = await call('POST', '/api/topups/initiate', {
     idempotencyKey: `topup-${RUN}`,
     amountMinor: 500000,
+    tier: 'EDD',
   });
   ok('topup initiate 201', topupInit.status === 201, `got ${topupInit.status}: ${JSON.stringify(topupInit.data)}`);
   const intentId = topupInit.data?.id;
@@ -232,11 +241,16 @@ async function main() {
   ok('resolve parses IBAN', resolveUnknown.data?.kind === 'iban', JSON.stringify(resolveUnknown.data));
   // Wallet transfer below the face-verify threshold (≤ 1000 LYD) — sender is the
   // dev user, receiver is another user id (treated as a party).
+  // `tier` is a DEV-ONLY override (honored only when AUTH_DEV_MODE=1): the local
+  // suite has no Didit approval for `e2e-user`, so it would otherwise be capped
+  // at the SDD tier. Production derives the tier server-side from the user's KYC
+  // record and ignores this field entirely (see src/routes/wallets.ts).
   const walletTx = await call('POST', '/api/wallets/transfer', {
     idempotencyKey: `wallet-${RUN}`,
     receiver: { userId: recvUser, name: 'Receiver' },
     amountMinor: 50000, // 500 LYD — below threshold
     feeMinor: 1000,
+    tier: 'EDD',
   });
   ok('wallet transfer 201', walletTx.status === 201, `got ${walletTx.status}: ${JSON.stringify(walletTx.data)}`);
   ok('wallet transfer completed', walletTx.data?.status === 'completed' && walletTx.data?.ledgerPhase === 'posted', JSON.stringify(walletTx.data));
@@ -245,6 +259,7 @@ async function main() {
     idempotencyKey: `wallet-big-${RUN}`,
     receiver: { userId: recvUser, name: 'Receiver' },
     amountMinor: 150000, // 1500 LYD — above threshold
+    tier: 'EDD',
   });
   ok('wallet >1000 LYD requires face', walletBig.status === 400 && walletBig.data?.error?.code === 'face_verification_required', JSON.stringify(walletBig.data));
   // Self-transfer rejected.
@@ -260,6 +275,7 @@ async function main() {
     receiver: { userId: recvUser },
     amountMinor: 50000,
     feeMinor: 1000,
+    tier: 'EDD',
   });
   ok('wallet duplicate replayed', walletDup.data?.replayed === true, JSON.stringify(walletDup.data));
 
