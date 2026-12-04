@@ -220,6 +220,50 @@ walletsRoute.get('/org/members', requireAuth, async (c) => {
   return c.json({ members: rows.rows });
 });
 
+// ── GET /api/wallets/users — the Miirra user directory ────────────────────────
+// Find another Miirra user to pay. Query by phone, @username, name or user id.
+// Uses the Clerk backend (server-side secret) so real users resolve to a real
+// profile — this is what makes wallet-to-wallet findable between two accounts.
+walletsRoute.get('/users', requireAuth, async (c) => {
+  const q = (c.req.query('q') ?? '').trim();
+  const me = userOf(c);
+  if (q.length < 2) throw badRequest('Search term too short', 'query_short');
+
+  const secret = c.env.CLERK_SECRET_KEY;
+  if (!secret) {
+    // No directory configured — return an empty result rather than 500 so the
+    // UI can fall back to pasting a user id / QR payload.
+    return c.json({ users: [], configured: false });
+  }
+  const CH = { authorization: 'Bearer ' + secret };
+  const isPhone = /^\+?\d[\d\s-]{4,}$/.test(q);
+  const isId = /^user_[A-Za-z0-9_-]+$/.test(q);
+  const params = new URLSearchParams({ limit: '20' });
+  if (isPhone) params.set('phone_number', q.replace(/[\s-]/g, ''));
+  else if (isId) { params.set('query', q); }
+  else params.set('query', q);
+
+  let rows: any[] = [];
+  try {
+    const r = await fetch(`https://api.clerk.com/v1/users?${params.toString()}`, { headers: CH });
+    const j = await r.json();
+    rows = Array.isArray(j) ? j : (j.data ?? []);
+  } catch { /* directory outage → empty */ }
+
+  const users = rows
+    .filter((u) => u.id !== me.id)
+    .slice(0, 20)
+    .map((u) => ({
+      userId: u.id,
+      name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || 'Miirra user',
+      username: u.username ?? null,
+      phone: (u.phone_numbers?.[0]?.phone_number ?? null),
+      email: (u.email_addresses?.[0]?.email_address ?? null),
+      imageUrl: u.image_url ?? null,
+    }));
+  return c.json({ users, configured: true });
+});
+
 // ── GET /api/wallets/activity ─────────────────────────────────────────────────
 /**
  * The caller's money movement feed — one row per movement, newest first.

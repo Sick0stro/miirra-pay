@@ -412,29 +412,69 @@ export function Recipient() {
   const ar = lang === 'ar';
   const [q, setQ] = useState('');
   const [note, setNote] = useState('');
-  const list = CONTACTS.filter((c) => (c.name + c.handle + c.userId).toLowerCase().includes(q.toLowerCase()));
-  const payRaw = (raw: string) => {
-    const v = raw.trim();
-    if (!v) return;
-    initiatePayment({ amountMinor: draftAmountMinor, receiver: { raw: v, name: v }, note, source: 'keypad' });
+  const [results, setResults] = useState<Array<{ userId: string; name: string; username?: string | null; phone?: string | null; email?: string | null; imageUrl?: string | null }>>([]);
+  const [searching, setSearching] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const debounce = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(debounce.current), []);
+  const onQuery = (v: string) => {
+    setQ(v);
+    window.clearTimeout(debounce.current);
+    if (v.trim().length < 2) { setResults([]); setSearched(false); return; }
+    debounce.current = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const j = await api.users(v.trim());
+        setResults(j.users || []);
+        setSearched(true);
+      } catch { setResults([]); }
+      finally { setSearching(false); }
+    }, 350);
   };
+
+  const payUser = (u: { userId: string; name: string }) =>
+    initiatePayment({ amountMinor: draftAmountMinor, recipient: { userId: u.userId, name: u.name }, note, source: 'keypad' });
+
   return (
     <Screen title={t('recipient')} back={() => go('keypad')}>
       <Card className="mb-3">
-        <div className="mb-2 text-[12px] font-semibold text-ink2">{ar ? 'ابحث باسم، معرّف مستخدم، رقم هاتف، أو امسح رمز المستلم' : 'By name, user id, phone — or scan the recipient’s Miirra QR'}</div>
+        <div className="mb-2 text-[12px] font-semibold text-ink2">
+          {ar ? 'ابحث برقم الهاتف أو الاسم أو المعرّف، أو امسح رمز المستلم' : 'Search phone, name or id — or scan the recipient’s Miirra QR'}
+        </div>
         <div className="flex items-center gap-2 rounded-full border border-line px-3">
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} dir="ltr"
+          <input autoFocus value={q} onChange={(e) => onQuery(e.target.value)} placeholder={t('search')} dir="ltr"
             className="min-h-[44px] w-full bg-transparent text-[15px] text-ink outline-none placeholder:text-ink3" />
+          {searching && <Spinner className="h-4 w-4" />}
           <button onClick={() => go('scanQr')} className="grid h-9 w-9 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="qr" className="h-5 w-5" /></button>
         </div>
-        <div className="mt-3"><Button onClick={() => payRaw(q)} disabled={!q.trim()}>{ar ? 'الدفع لهذا المستخدم' : 'Pay this user'}</Button></div>
       </Card>
 
-      {list.length > 0 && (
+      {results.length > 0 && (
+        <>
+          <div className="mb-2 px-1 text-[12px] font-semibold text-ink2">{ar ? 'نتائج البحث' : 'People'}</div>
+          <div className="space-y-2">
+            {results.map((u) => (
+              <ListRow key={u.userId} onClick={() => payUser(u)}
+                leading={<Avatar name={u.name} imageUrl={u.imageUrl} />}
+                title={u.name}
+                meta={<span dir="ltr">{u.username ? '@' + u.username : (u.phone || u.userId || '')}</span>}
+                trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {searched && results.length === 0 && !searching && (
+        <EmptyState icon="user" title={ar ? 'لا توجد نتائج' : 'No one found'}
+          sub={ar ? 'تأكد من الرقم، أو اطلب من المستخدم رمز QR الخاص به.' : 'Check the number, or ask them for their QR.'} />
+      )}
+
+      {!searched && CONTACTS.length > 0 && (
         <>
           <div className="mb-2 px-1 text-[12px] font-semibold text-ink2">{ar ? 'جهات اتصال' : 'Contacts'}</div>
           <div className="space-y-2">
-            {list.map((c) => (
+            {CONTACTS.map((c) => (
               <ListRow key={c.userId} onClick={() => initiatePayment({ amountMinor: draftAmountMinor, recipient: c, note, source: 'keypad' })}
                 leading={<Avatar name={c.name} />}
                 title={c.name} meta={<span dir="ltr">{c.handle}</span>}

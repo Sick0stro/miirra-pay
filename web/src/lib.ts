@@ -119,6 +119,9 @@ export const api = {
   activity: (limit = 50) => req<{ activity: Activity[] }>('GET', `/api/wallets/activity?limit=${limit}`),
   rails: () => req<{ rails: Rail[] }>('GET', '/api/topups/rails'),
   kyc: () => req<{ verified: boolean; tier: string; level: string }>('GET', '/api/wallets/kyc'),
+  users: (q: string) =>
+    req<{ users: Array<{ userId: string; name: string; username?: string | null; phone?: string | null; email?: string | null; imageUrl?: string | null }>; configured: boolean }>(
+      'GET', `/api/wallets/users?q=${encodeURIComponent(q)}`),
   verificationSession: (p: { vendorId?: string; branchId?: string }) =>
     req<{ id?: string; sessionId?: string; diditSessionId?: string; url?: string; status?: string }>('POST', '/api/verifications/didit/session', p),
   transfer: (p: { idempotencyKey: string; receiver: { userId?: string; raw?: string }; amountMinor: number; note?: string }) =>

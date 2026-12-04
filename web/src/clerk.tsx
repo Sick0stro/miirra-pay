@@ -115,20 +115,13 @@ function ClerkInner() {
               <button onClick={() => { setAcct('individual'); setView('signup'); }} className="flex w-full items-center gap-4 rounded-2xl border border-white/25 bg-white/10 p-5 text-start backdrop-blur active:bg-white/20">
                 <div className="grid h-12 w-12 place-items-center rounded-xl bg-white/20 text-2xl">👤</div>
                 <div className="flex-1">
-                  <div className="text-[16px] font-bold">{ar ? 'حساب فردي' : 'Individual'}</div>
+                  <div className="text-[16px] font-bold">{ar ? 'حساب شخصي' : 'Personal account'}</div>
                   <div className="text-[12px] text-white/70">{ar ? 'محفظة يومية ومدفوعات' : 'Everyday wallet & payments'}</div>
                 </div>
                 <span className="text-white/60">›</span>
               </button>
-              <button onClick={() => { setAcct('organization'); setView('signup'); }} className="flex w-full items-center gap-4 rounded-2xl border border-white/25 bg-white/10 p-5 text-start backdrop-blur active:bg-white/20">
-                <div className="grid h-12 w-12 place-items-center rounded-xl bg-white/20 text-2xl">🏢</div>
-                <div className="flex-1">
-                  <div className="text-[16px] font-bold">{ar ? 'حساب منظمة' : 'Organization'}</div>
-                  <div className="text-[12px] text-white/70">{ar ? 'شركات ومتاجر وتجار' : 'Businesses, shops & merchants'}</div>
-                </div>
-                <span className="text-white/60">›</span>
-              </button>
             </div>
+            <p className="mt-4 text-center text-[12px] text-white/60">{ar ? 'حسابات الأعمال تأتي لاحقاً عبر Miirra Business.' : 'Business accounts come later via Miirra Business.'}</p>
           </>
         )}
 

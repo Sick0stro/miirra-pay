@@ -77,6 +77,9 @@ export type AppEnv = {
     /** '1' = demo mode: any account transacts on the real ledger, pre-funded. */
     DEMO_MODE?: string;
 
+    /** Clerk secret key — server-side only; used for the user directory. */
+    CLERK_SECRET_KEY?: string;
+
     // ── Static assets (the React SPA in web/dist) ──────────────────────────
     /** Cloudflare ASSETS binding — serves the built Miirra Pay SPA. */
     ASSETS: Fetcher;
