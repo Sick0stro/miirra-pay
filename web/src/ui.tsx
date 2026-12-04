@@ -102,7 +102,10 @@ export function ListRow({ leading, title, meta, trailing, onClick }: {
 }
 
 // ── Avatar ────────────────────────────────────────────────────────────────────
-export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
+export function Avatar({ name, size = 40, imageUrl }: { name: string; size?: number; imageUrl?: string }) {
+  if (imageUrl) {
+    return <img className="flex-shrink-0 rounded-full object-cover" alt="" src={imageUrl} style={{ width: size, height: size }} />;
+  }
   return (
     <span className="grid place-items-center rounded-full bg-brandsoft text-brand font-bold flex-shrink-0"
       style={{ width: size, height: size, fontSize: size * 0.4 }}>

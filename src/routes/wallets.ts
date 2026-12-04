@@ -436,6 +436,13 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
   if (!receiverUserId) {
     const raw = body.receiver.manualIban ?? body.receiver.raw;
     if (!raw) throw badRequest('Receiver must have userId, raw destination, or manualIban', 'no_receiver');
+    // Wallet-to-wallet identifies the recipient by Miirra QR payload or user id
+    // (miirra-pay:/@<userId> or user_<id>) — never by IBAN (that's the bank rail).
+    const qr = /miirra-pay:\/@([A-Za-z0-9_-]+)/i.exec(raw)?.[1];
+    const directId = qr ?? (/^user_[A-Za-z0-9_-]+$/.test(raw.trim()) ? raw.trim() : null);
+    if (directId) {
+      receiverUserId = directId;
+    } else {
     const parsed = parseDestination(raw);
     const ident = parsed && 'identification' in parsed ? parsed.identification : null;
     if (ident) {
@@ -459,6 +466,7 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
           ON CONFLICT DO NOTHING
         `);
       }
+    }
     }
   }
 
