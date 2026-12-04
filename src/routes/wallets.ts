@@ -224,6 +224,13 @@ walletsRoute.get('/org/members', requireAuth, async (c) => {
 // Find another Miirra user to pay. Query by phone, @username, name or user id.
 // Uses the Clerk backend (server-side secret) so real users resolve to a real
 // profile — this is what makes wallet-to-wallet findable between two accounts.
+//
+// Clerk's `query` param matches identifiers (phone / username / email / exact
+// user id) by substring, but NOT first/last names — Clerk has no name index.
+// So the lookup is a small, bounded fallback chain:
+//   1. query=<what the user typed>        — phone fragment, @handle, exact id
+//   2. phone_number=<normalized E.164>    — when the typed number is local-format
+//   3. paged list + local name match      — so "Ahmed" finds Ahmed
 walletsRoute.get('/users', requireAuth, async (c) => {
   const q = (c.req.query('q') ?? '').trim();
   const me = userOf(c);
@@ -236,22 +243,56 @@ walletsRoute.get('/users', requireAuth, async (c) => {
     return c.json({ users: [], configured: false });
   }
   const CH = { authorization: 'Bearer ' + secret };
-  const isPhone = /^\+?\d[\d\s-]{4,}$/.test(q);
-  const isId = /^user_[A-Za-z0-9_-]+$/.test(q);
-  const params = new URLSearchParams({ limit: '20' });
-  if (isPhone) params.set('phone_number', q.replace(/[\s-]/g, ''));
-  else if (isId) { params.set('query', q); }
-  else params.set('query', q);
 
   let rows: any[] = [];
-  try {
-    const r = await fetch(`https://api.clerk.com/v1/users?${params.toString()}`, { headers: CH });
-    const j = await r.json();
-    rows = Array.isArray(j) ? j : (j.data ?? []);
-  } catch { /* directory outage → empty */ }
+  const clerkList = async (params: Record<string, string>) => {
+    try {
+      const r = await fetch(`https://api.clerk.com/v1/users?${new URLSearchParams({ limit: '20', ...params })}`, { headers: CH });
+      if (!r.ok) return [] as any[];
+      const j: any = await r.json();
+      return Array.isArray(j) ? j : (j.data ?? []);
+    } catch { return [] as any[]; }
+  };
 
+  // 1. Identifier substring — covers @username, email, phone digits, exact id.
+  rows = await clerkList({ query: q });
+
+  // 2. Locally-typed phone numbers need E.164 before Clerk will match them.
+  if (rows.length === 0 && /^\+?\d[\d\s-]{5,}$/.test(q)) {
+    const d = q.replace(/\D/g, '');
+    const e164 = q.startsWith('+') ? q.replace(/[\s-]/g, '')
+      : d.startsWith('218') ? '+' + d
+      : d.startsWith('0') ? '+218' + d.slice(1)
+      : '+' + d;
+    rows = await clerkList({ phone_number: e164 });
+  }
+
+  // 3. Name search — Clerk has no name index, so page the cohort and match.
+  //    Bounded to 3x100 users: the pilot is small, and this must never turn into
+  //    an unbounded scan of a production directory.
+  if (rows.length === 0 && /[A-Za-z\u0600-\u06FF]/.test(q)) {
+    const needle = q.toLowerCase();
+    for (let offset = 0; offset < 300; offset += 100) {
+      let batch: any[] = [];
+      try {
+        const r = await fetch(`https://api.clerk.com/v1/users?limit=100&offset=${offset}`, { headers: CH });
+        if (!r.ok) break;
+        const j: any = await r.json();
+        batch = Array.isArray(j) ? j : (j.data ?? []);
+      } catch { break; }
+      if (!batch.length) break;
+      rows = batch.filter((u) => {
+        const n = [u.first_name, u.last_name].filter(Boolean).join(' ').toLowerCase();
+        const un = (u.username ?? '').toLowerCase();
+        return n.includes(needle) || un.includes(needle);
+      });
+      if (rows.length) break;
+    }
+  }
+
+  const seen = new Set<string>();
   const users = rows
-    .filter((u) => u.id !== me.id)
+    .filter((u) => u && u.id !== me.id && !seen.has(u.id) && seen.add(u.id))
     .slice(0, 20)
     .map((u) => ({
       userId: u.id,

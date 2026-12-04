@@ -456,7 +456,7 @@ export function Recipient() {
           <div className="space-y-2">
             {results.map((u) => (
               <ListRow key={u.userId} onClick={() => payUser(u)}
-                leading={<Avatar name={u.name} imageUrl={u.imageUrl} />}
+                leading={<Avatar name={u.name} imageUrl={u.imageUrl ?? undefined} />}
                 title={u.name}
                 meta={<span dir="ltr">{u.username ? '@' + u.username : (u.phone || u.userId || '')}</span>}
                 trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />

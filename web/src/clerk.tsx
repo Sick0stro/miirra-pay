@@ -8,8 +8,12 @@ export function clerkConfigured(): boolean {
   return !!(import.meta as any).env?.VITE_CLERK_PUBLISHABLE_KEY;
 }
 
-type Acct = 'individual' | 'organization';
-type View = 'signin' | 'choose' | 'signup';
+/**
+ * Miirra Pay is CONSUMER-ONLY. Organization / business sign-up is deliberately
+ * absent — it is a separate "Miirra Business" upgrade, never a sign-up path
+ * here. `wallet_profiles.org_id` still exists in the schema for that upgrade.
+ */
+type View = 'signin' | 'signup';
 
 // Premium Miirra-purple Clerk theme.
 const appearance = {
@@ -45,9 +49,6 @@ function ClerkInner() {
   const { signIn, lang, setLang } = useApp();
   const ar = lang === 'ar';
   const [view, setView] = useState<View>('signin'); // SIGN IN is the default
-  const [acct, setAcct] = useState<Acct | null>(null);
-  const [orgName, setOrgName] = useState('');
-  const [orgId, setOrgId] = useState('');
 
   // Apply language + direction on the auth screen (the app shell isn't mounted yet).
   useEffect(() => {
@@ -63,16 +64,14 @@ function ClerkInner() {
         const token = await getToken();
         if (token && !cancelled) {
           await signIn(token, '');
-          // Persist the chosen account type (+ org id) for future org features.
-          api.profile({
-            accountType: acct ?? 'individual',
-            orgId: acct === 'organization' && orgId ? orgId : undefined,
-          }).catch(() => {});
+          // Persist the account type. Miirra Pay signs consumers up only —
+          // organizations arrive with the separate Miirra Business upgrade.
+          api.profile({ accountType: 'individual' }).catch(() => {});
         }
       } catch { /* retry next render */ }
     })();
     return () => { cancelled = true; };
-  }, [isSignedIn, acct, orgId, getToken, signIn]);
+  }, [isSignedIn, getToken, signIn]);
 
   if (isSignedIn) return <div className="auth-screen"><div className="h-10 w-10 spin rounded-full border-2 border-white/30 border-t-white" /></div>;
 
@@ -99,48 +98,23 @@ function ClerkInner() {
             <SignIn routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
             <div className="mt-6 text-center text-[13px] text-white/70">
               {ar ? 'مستخدم جديد في ميرا؟' : 'New to Miirra?'}{' '}
-              <button onClick={() => setView('choose')} className="font-bold text-white underline">{ar ? 'إنشاء حساب' : 'Create an account'}</button>
+              <button onClick={() => setView('signup')} className="font-bold text-white underline">{ar ? 'إنشاء حساب' : 'Create an account'}</button>
             </div>
           </>
         )}
 
-        {view === 'choose' && (
+        {view === 'signup' && (
           <>
             <button onClick={() => setView('signin')} className="mb-4 text-[13px] font-semibold text-white/70">‹ {ar ? 'رجوع' : 'Back'}</button>
             <div className="mb-5 text-center">
-              <h1 className="text-[24px] font-extrabold">{ar ? 'أنشئ حسابك' : 'Create your account'}</h1>
-              <p className="mt-1 text-[14px] text-white/70">{ar ? 'اختر نوع الحساب' : 'Choose an account type'}</p>
+              <h1 className="text-[24px] font-extrabold leading-tight">{ar ? 'أنشئ حسابك' : 'Create your Miirra Pay account'}</h1>
+              <p className="mt-1 text-[14px] text-white/70">{ar ? 'محفظة يومية ومدفوعات بكل بساطة' : 'An everyday wallet & payments account'}</p>
             </div>
-            <div className="space-y-3">
-              <button onClick={() => { setAcct('individual'); setView('signup'); }} className="flex w-full items-center gap-4 rounded-2xl border border-white/25 bg-white/10 p-5 text-start backdrop-blur active:bg-white/20">
-                <div className="grid h-12 w-12 place-items-center rounded-xl bg-white/20 text-2xl">👤</div>
-                <div className="flex-1">
-                  <div className="text-[16px] font-bold">{ar ? 'حساب شخصي' : 'Personal account'}</div>
-                  <div className="text-[12px] text-white/70">{ar ? 'محفظة يومية ومدفوعات' : 'Everyday wallet & payments'}</div>
-                </div>
-                <span className="text-white/60">›</span>
-              </button>
-            </div>
-            <p className="mt-4 text-center text-[12px] text-white/60">{ar ? 'حسابات الأعمال تأتي لاحقاً عبر Miirra Business.' : 'Business accounts come later via Miirra Business.'}</p>
-          </>
-        )}
-
-        {view === 'signup' && acct && (
-          <>
-            <button onClick={() => setView('choose')} className="mb-4 text-[13px] font-semibold text-white/70">‹ {ar ? 'رجوع' : 'Back'}</button>
             <div className="mb-3 flex items-center justify-center">
-              <span className="rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold">{acct === 'organization' ? (ar ? 'منظمة' : 'Organization') : (ar ? 'فرد' : 'Individual')}</span>
+              <span className="rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold">{ar ? 'حساب شخصي' : 'Personal account'}</span>
             </div>
-            {acct === 'organization' && (
-              <div className="mb-3 space-y-2 rounded-2xl border border-white/25 bg-white/10 p-4">
-                <div className="text-[12px] font-semibold text-white/70">{ar ? 'بيانات المنظمة' : 'Organization details'}</div>
-                <input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder={ar ? 'اسم الشركة' : 'Company name'}
-                  className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-[15px] outline-none placeholder:text-white/40" />
-                <input value={orgId} onChange={(e) => setOrgId(e.target.value)} placeholder={ar ? 'رقم السجل التجاري' : 'Commercial registration id'} dir="ltr"
-                  className="w-full rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-[15px] outline-none placeholder:text-white/40" />
-              </div>
-            )}
             <SignUp routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
+            <p className="mt-4 text-center text-[12px] text-white/60">{ar ? 'حسابات الأعمال تأتي لاحقاً عبر Miirra Business.' : 'Business accounts come later via Miirra Business.'}</p>
           </>
         )}
       </div>
