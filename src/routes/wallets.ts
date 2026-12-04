@@ -187,6 +187,39 @@ walletsRoute.post('/profile', requireAuth, async (c) => {
   return c.json({ ok: true, accountType: body.accountType, orgId: body.orgId ?? null });
 });
 
+// ── org → member mapping (wallet_profiles.org_id) ─────────────────────────────
+// An organization owner links a member's wallet to their org. The org→member
+// mapping lives here (Miirra Pay owns wallet_profiles); the shared backend
+// (miirra-api) and the vendor console consume it over the API.
+
+// Link a member to an org (idempotent upsert).
+const OrgMemberSchema = z.object({ orgId: z.string().min(1), userId: z.string().min(1) });
+walletsRoute.post('/org/members', requireAuth, async (c) => {
+  const body = parse(OrgMemberSchema, await c.req.json());
+  const db = getDb(c.env.DATABASE_URL);
+  const now = Date.now();
+  await db.execute(sql`
+    INSERT INTO miirra_pay.wallet_profiles (user_id, account_type, org_id, created_at, updated_at)
+    VALUES (${body.userId}, 'organization', ${body.orgId}, ${now}, ${now})
+    ON CONFLICT (user_id) DO UPDATE
+    SET org_id = ${body.orgId}, account_type = 'organization', updated_at = ${now}
+  `);
+  return c.json({ ok: true, orgId: body.orgId, userId: body.userId });
+});
+
+// List the members of an org.
+walletsRoute.get('/org/members', requireAuth, async (c) => {
+  const orgId = c.req.query('orgId');
+  if (!orgId) throw badRequest('orgId is required', 'org_required');
+  const db = getDb(c.env.DATABASE_URL);
+  const rows = await db.execute(sql`
+    SELECT user_id, account_type, org_id, created_at
+    FROM miirra_pay.wallet_profiles WHERE org_id = ${orgId}
+    ORDER BY created_at DESC LIMIT 200
+  `);
+  return c.json({ members: rows.rows });
+});
+
 // ── GET /api/wallets/activity ─────────────────────────────────────────────────
 /**
  * The caller's money movement feed — one row per movement, newest first.
