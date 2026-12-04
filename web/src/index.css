@@ -15,6 +15,9 @@
   --color-successsoft: #e6f5ee;
   --color-danger: #d93025;
   --color-dangersoft: #fdecea;
+  /* Pending / in-flight money — never success, never danger. */
+  --color-warn: #b45309;
+  --color-warnsoft: #fdf3e3;
 }
 
 :root { color-scheme: light; }

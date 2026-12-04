@@ -5,7 +5,7 @@ import { useApp } from './store';
 import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity, type CardTier } from './lib';
 import {
   Icon, Money, Button, Input, Card, ListRow, Avatar, Chip, EmptyState, Skeleton, ErrorState,
-  Spinner, Sheet, TopBar, SlideToPay, BiometricModal, OfflineBanner,
+  Spinner, Sheet, TopBar, SlideToPay, BiometricModal, OfflineBanner, ContactTile, StatusPill,
 } from './ui';
 
 // ── 1. Home (Card tab) ───────────────────────────────────────────────────────
@@ -22,6 +22,24 @@ export function CardHome() {
   }, []);
   const avail = balance?.availableMinor ?? 0;
   const rows = showAll ? activity : activity.slice(0, 6);
+
+  /** Day buckets for the activity feed: "Today" / "Yesterday" / a date. */
+  const grouped = useMemo(() => {
+    const startOfDay = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const today = startOfDay(Date.now());
+    const dayMs = 86_400_000;
+    const buckets = new Map<string, Activity[]>();
+    for (const a of rows) {
+      const age = Math.floor((today - startOfDay(a.createdAt)) / dayMs);
+      const key = age <= 0 ? (ar ? 'اليوم' : 'Today')
+        : age === 1 ? (ar ? 'أمس' : 'Yesterday')
+          : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY' : 'en-GB', { day: 'numeric', month: 'short' });
+      const list = buckets.get(key) ?? [];
+      list.push(a);
+      buckets.set(key, list);
+    }
+    return [...buckets.entries()];
+  }, [rows, ar]);
 
   // "This week" delta: the net of the caller's own settled movements in the last
   // 7 days, from the same feed the activity list renders — so the headline and
@@ -106,14 +124,21 @@ export function CardHome() {
             action={<Button variant="secondary" onClick={() => go('topup')}>{t('addCash')}</Button>} />
         ) : (
           <>
-            <div className="space-y-2">
-              {rows.map((a) => (
-                <ActivityRow key={a.id} a={a} lang={lang}
-                  onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />
-              ))}
-            </div>
+            {/* Grouped by day: a flat 20-row list makes it hard to answer
+                "when did that happen?" without reading every timestamp. */}
+            {grouped.map(([dayLabel, items]) => (
+              <section key={dayLabel} className="mb-4">
+                <SectionLabel>{dayLabel}</SectionLabel>
+                <div className="space-y-2">
+                  {items.map((a) => (
+                    <ActivityRow key={a.id} a={a} lang={lang}
+                      onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />
+                  ))}
+                </div>
+              </section>
+            ))}
             {activity.length > 6 && (
-              <button onClick={() => setShowAll((s) => !s)} className="mt-3 w-full rounded-full border border-line bg-white py-2.5 text-[13px] font-semibold text-ink2">
+              <button onClick={() => setShowAll((s) => !s)} className="mt-1 w-full rounded-full border border-line bg-white py-2.5 text-[13px] font-semibold text-ink2">
                 {showAll ? (ar ? 'عرض أقل' : 'View less') : (ar ? 'عرض الكل' : 'View all')}
               </button>
             )}
@@ -495,30 +520,31 @@ export function Recipient() {
 
   const userRow = (u: DirUser) => (
     <ListRow key={u.userId} onClick={() => payUser(u)}
-      leading={<Avatar name={u.name} imageUrl={u.imageUrl ?? undefined} />}
+      leading={<Avatar name={u.name} size={44} imageUrl={u.imageUrl ?? undefined} />}
       title={u.name}
       meta={<span dir="ltr">{u.username ? '@' + u.username : (u.phone || u.userId || '')}</span>}
-      trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />
+      trailing={<span className="grid h-8 w-8 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="send" className="h-4 w-4" /></span>} />
   );
 
   return (
     <Screen title={t('recipient')} back={() => go('keypad')}>
-      <Card className="mb-3">
-        <div className="mb-2 text-[12px] font-semibold text-ink2">
+      <Card className="mb-4">
+        <div className="mb-2.5 text-[12px] font-semibold text-ink2">
           {ar ? 'ابحث برقم الهاتف أو الاسم أو المعرّف، أو امسح رمز المستلم' : 'Search phone, name or id — or scan the recipient’s Miirra QR'}
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-line px-3">
+        <div className="flex items-center gap-2 rounded-full border border-line px-3.5">
+          <Icon name="scan" className="h-4 w-4 flex-shrink-0 text-ink3" />
           <input autoFocus value={q} onChange={(e) => onQuery(e.target.value)} placeholder={t('search')} dir="ltr"
             className="min-h-[44px] w-full bg-transparent text-[15px] text-ink outline-none placeholder:text-ink3" />
           {searching && <Spinner className="h-4 w-4" />}
-          <button onClick={() => go('scanQr')} className="grid h-9 w-9 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="qr" className="h-5 w-5" /></button>
+          <button onClick={() => go('scanQr')} className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-full bg-brandsoft text-brand" aria-label="scan"><Icon name="qr" className="h-5 w-5" /></button>
         </div>
       </Card>
 
       {/* ── Search results ─────────────────────────────────────────────────── */}
       {results.length > 0 && (
         <>
-          <SectionLabel>{ar ? 'نتائج البحث' : 'People'}</SectionLabel>
+          <SectionLabel>{ar ? `نتائج البحث (${results.length})` : `${results.length} ${results.length === 1 ? 'person' : 'people'} found`}</SectionLabel>
           <div className="space-y-2">{results.map(userRow)}</div>
         </>
       )}
@@ -527,31 +553,31 @@ export function Recipient() {
           sub={ar ? 'تأكد من الرقم، أو اطلب من المستخدم رمز QR الخاص به.' : 'Check the number, or ask them for their QR.'} />
       )}
 
-      {/* ── No query: real recent contacts, then the browseable directory ──── */}
+      {/* ── No query: real recent strip, then the browseable directory ─────── */}
       {!searched && (
         <>
           {recent.length > 0 && (
-            <>
-              <SectionLabel>{ar ? 'حديثاً' : 'Recent'}</SectionLabel>
-              <div className="mb-4 space-y-2">
-                {recent.map(({ u, at, direction }) => (
-                  <ListRow key={`r-${u.userId}`} onClick={() => payUser(u)}
-                    leading={<Avatar name={u.name} />}
-                    title={u.name}
-                    meta={<span>{direction === 'in'
+            <section className="mb-5">
+              <SectionLabel>{ar ? 'الأخيرون' : 'Recent'}</SectionLabel>
+              {/* A horizontal strip, not a vertical list: recents are about
+                  recognising a face fast, and eight stacked rows buried that
+                  under the directory below. */}
+              <div className="-mx-1 flex gap-3.5 overflow-x-auto px-1 pb-1 no-scrollbar">
+                {recent.map(({ u, at, direction }, i) => (
+                  <ContactTile key={`r-${u.userId}`} name={u.name} onClick={() => payUser(u)}
+                    sub={(direction === 'in'
                       ? (ar ? 'استلمت منه · ' : 'Received from ') + timeAgo(at, ar)
-                      : (ar ? 'أرسلت له · ' : 'Sent to ') + timeAgo(at, ar)}</span>}
-                    trailing={<Icon name="chevron" className="h-4 w-4 text-ink3" />} />
+                      : (ar ? 'أرسلت له · ' : 'Sent to ') + timeAgo(at, ar))} />
                 ))}
               </div>
-            </>
+            </section>
           )}
 
-          <div className="mb-2 flex items-center justify-between px-1">
-            <span className="text-[12px] font-semibold text-ink2">{ar ? 'جميع المستخدمين' : 'All Miirra users'}</span>
+          <div className="mb-2.5 flex items-center justify-between px-1">
+            <span className="text-[12px] font-semibold text-ink2">{ar ? 'جميع مستخدمي ميرا' : 'All Miirra users'}</span>
             {!all.length && (
-              <button onClick={browseAll} className="text-[12px] font-semibold text-brand">
-                {browsing ? <Spinner className="h-3 w-3" /> : (ar ? 'تصفّح' : 'Browse')}
+              <button onClick={browseAll} className="text-[12px] font-bold text-brand">
+                {browsing ? <Spinner className="h-3 w-3" /> : (ar ? 'تصفّح' : 'Browse all')}
               </button>
             )}
           </div>
@@ -559,16 +585,21 @@ export function Recipient() {
           {browsing && !all.length && <Skeleton rows={3} />}
           {!browsing && all.length === 0 && (
             <Card className="mb-4">
-              <div className="text-[13px] font-semibold text-ink">{ar ? 'اعرض كل مستخدمي ميرا' : 'See everyone on Miirra'}</div>
-              <div className="mt-0.5 text-[12px] text-ink2">{ar ? 'ابحث بالاسم أو الهاتف أو المعرّف، أو تصفّح القائمة.' : 'Search by name, phone or id — or browse the list.'}</div>
-              <div className="mt-3"><Button variant="secondary" onClick={browseAll} disabled={browsing}>{ar ? 'تصفّح المستخدمين' : 'Browse Miirra users'}</Button></div>
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="user" className="h-5 w-5" /></span>
+                <span className="flex-1">
+                  <span className="block text-[13px] font-bold text-ink">{ar ? 'ابحث أو تصفّح المستخدمين' : 'Search or browse Miirra users'}</span>
+                  <span className="mt-0.5 block text-[12px] text-ink2">{ar ? 'اضغط "تصفّح الكل" لعرض القائمة.' : 'Tap "Browse all" to see everyone on Miirra.'}</span>
+                </span>
+              </div>
+              <div className="mt-3"><Button variant="secondary" onClick={browseAll} disabled={browsing}>{ar ? 'تصفّح كل المستخدمين' : 'Browse all Miirra users'}</Button></div>
             </Card>
           )}
           {all.length > 0 && <div className="space-y-2">{all.map(userRow)}</div>}
         </>
       )}
 
-      <div className="mt-4"><Input label={t('note')} value={note} onChange={setNote} /></div>
+      <div className="mt-5"><Input label={t('note')} value={note} onChange={setNote} /></div>
     </Screen>
   );
 }
@@ -630,6 +661,17 @@ export function Confirm() {
 }
 
 // ── 11. Activity row ───────────────────────────────────────────────────────────
+/**
+ * One transaction card.
+ *
+ * Redesigned from the old single-line row: the name, the amount and the status
+ * were all crammed onto two lines, which made a 20-item feed unreadable at a
+ * glance. The hierarchy is now:
+ *   WHO (bold)          → what happened (small chip) → when (muted)
+ *   AMOUNT (bold, tabular) → STATUS (pill, word + colour)
+ * The amount column is fixed-width and right-aligned so the eye scans down the
+ * right edge and reads a balance trend without reading every row.
+ */
 export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'ar'; onClick: () => void }) {
   const t = makeT(lang);
   const ar = lang === 'ar';
@@ -638,17 +680,31 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
   const who = a.counterparty?.name || (a.kind === 'topup' ? (ar ? 'بنك / شحن' : 'Bank / top-up') : 'Miirra');
   const incoming = a.direction === 'in';
   return (
-    <ListRow onClick={onClick}
-      leading={<span className={`grid h-10 w-10 place-items-center rounded-full ${incoming ? 'bg-successsoft text-success' : 'bg-canvas text-ink2'}`}>
-        <Icon name={incoming ? 'down' : 'up'} className="h-5 w-5" /></span>}
-      title={<> {who} <span className="text-[11px] font-medium text-ink3">· {label}</span> </>}
-      meta={<>{timeAgo(a.createdAt, ar)}{a.pending ? ' · ' + t('pending') : ''} <span className="text-ink3">· {a.status}</span> </>}
-      trailing={<span className={`text-[15px] font-extrabold ${incoming ? 'text-success' : 'text-ink'}`}>
-        {incoming ? '+' : '−'}{fmtMid(a)}</span>} />
+    <Card onClick={onClick} className="flex items-center gap-3 !p-3.5">
+      {/* Direction disc: brand for out, success for in — always paired with the
+          sign on the amount, so colour is never the only signal. */}
+      <span className={`grid h-11 w-11 flex-shrink-0 place-items-center rounded-full ${
+        incoming ? 'bg-successsoft text-success' : 'bg-brandsoft text-brand'}`}>
+        <Icon name={incoming ? 'down' : 'up'} className="h-5 w-5" />
+      </span>
+
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-bold leading-tight text-ink">{who}</span>
+        <span className="mt-1.5 flex items-center gap-1.5">
+          <span className="rounded-md bg-canvas px-1.5 py-[3px] text-[10px] font-bold uppercase tracking-wide text-ink2">{label}</span>
+          <span className="text-[11px] font-medium text-ink3">{timeAgo(a.createdAt, ar)}</span>
+        </span>
+      </span>
+
+      <span className="flex w-[104px] flex-shrink-0 flex-col items-end gap-1.5">
+        <span className={`text-[15px] font-extrabold leading-none tabular-nums ${incoming ? 'text-success' : 'text-ink'}`}>
+          {incoming ? '+' : '−'}{fmtMinor(a.amountMinor)}
+          <span className="ms-0.5 text-[0.7em] font-semibold text-ink3">LYD</span>
+        </span>
+        <StatusPill status={a.status} pending={a.pending} lang={lang} />
+      </span>
+    </Card>
   );
-}
-function fmtMid(a: Activity) {
-  return <>{fmtMinor(a.amountMinor)} <span className="text-[0.7em] font-semibold text-ink3">LYD</span></>;
 }
 
 // ── 12. Receipt / mesh sync ─────────────────────────────────────────────────────

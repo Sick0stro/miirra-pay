@@ -114,6 +114,51 @@ export function Avatar({ name, size = 40, imageUrl }: { name: string; size?: num
   );
 }
 
+// ── Contact tile (the horizontal "recent people" strip) ────────────────────────
+/**
+ * One tappable person in the recent strip: avatar + truncated name, stacked.
+ * Used by Send-to; it replaces a vertical recents list, which buried the point
+ * of "recent" under seven rows of white boxes.
+ */
+export function ContactTile({ name, imageUrl, sub, onClick, size = 56 }: {
+  name: string; imageUrl?: string | null; sub?: string; onClick: () => void; size?: number;
+}) {
+  return (
+    <button onClick={onClick}
+      className="flex w-[72px] flex-shrink-0 flex-col items-center gap-2 active:scale-[.97] transition">
+      <Avatar name={name} size={size} imageUrl={imageUrl} />
+      <span className="w-full truncate text-center text-[12px] font-semibold text-ink">{name}</span>
+      {sub && <span className="-mt-1.5 w-full truncate text-center text-[10px] font-medium text-ink3">{sub}</span>}
+    </button>
+  );
+}
+
+// ── Status pill ───────────────────────────────────────────────────────────────
+/**
+ * Money movement status as a pill with both a colour AND a word — never colour
+ * alone. Money that is still in flight is deliberately NOT success-coloured.
+ */
+export function StatusPill({ status, pending, lang }: { status: string; pending?: boolean; lang: Lang }) {
+  const s = (status || '').toLowerCase();
+  const state: 'success' | 'danger' | 'warn' =
+    s === 'completed' || s === 'confirmed' ? 'success'
+      : s === 'declined' || s === 'rejected' || s === 'failed' ? 'danger'
+        : 'warn';
+  const cls = state === 'success' ? 'bg-successsoft text-success'
+    : state === 'danger' ? 'bg-dangersoft text-danger'
+      : 'bg-warnsoft text-warn';
+  const label = state === 'success'
+    ? (lang === 'ar' ? 'مكتملة' : 'Done')
+    : state === 'danger'
+      ? (lang === 'ar' ? 'مرفوضة' : 'Declined')
+      : (lang === 'ar' ? 'قيد التنفيذ' : 'Pending');
+  return (
+    <span className={`inline-block rounded-full px-1.5 py-0.5 text-[10px] font-bold ${cls}`} title={status}>
+      {pending && state !== 'danger' ? (lang === 'ar' ? 'قيد الانتظار' : 'Pending') : label}
+    </span>
+  );
+}
+
 // ── Chip ──────────────────────────────────────────────────────────────────────
 export function Chip({ label, active, onClick }: { label: string; active?: boolean; onClick?: () => void }) {
   return (
