@@ -6,11 +6,152 @@ import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Acti
 import {
   Icon, Money, Button, Input, Card, ListRow, Avatar, Chip, EmptyState, Skeleton, ErrorState,
   Spinner, Sheet, TopBar, SlideToPay, BiometricModal, OfflineBanner, ContactTile, StatusPill,
+  ActionTile, SegPill, PinPad,
 } from './ui';
 
 // ── 1. Home (Card tab) ───────────────────────────────────────────────────────
+
+/**
+ * Full-screen activity feed (the Activity tab). Home shows the latest few; this
+ * is the whole history, grouped by day, with in/out totals up top so "where did
+ * my money go?" is answerable without summing rows by hand.
+ */
+export function ActivityScreen() {
+  const { lang, balance, activity, loading, error, refresh, go, userName, openReceipt } = useApp();
+  const t = makeT(lang);
+  const ar = lang === 'ar';
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const f = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', f); window.addEventListener('offline', f);
+    return () => { window.removeEventListener('online', f); window.removeEventListener('offline', f); };
+  }, []);
+  const grouped = useMemo(() => {
+    const startOfDay = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const today = startOfDay(Date.now());
+    const dayMs = 86_400_000;
+    const buckets = new Map<string, Activity[]>();
+    for (const a of activity) {
+      const age = Math.floor((today - startOfDay(a.createdAt)) / dayMs);
+      const key = age <= 0 ? (ar ? 'اليوم' : 'Today')
+        : age === 1 ? (ar ? 'أمس' : 'Yesterday')
+        : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY' : 'en-GB', { day: 'numeric', month: 'short' });
+      const list = buckets.get(key) ?? [];
+      list.push(a);
+      buckets.set(key, list);
+    }
+    return [...buckets.entries()];
+  }, [activity, ar]);
+  return (
+    <div className="min-h-full bg-canvas px-4 pb-32 pt-[calc(6px+env(safe-area-inset-top))]">
+      {offline && <OfflineBanner lang={lang} />}
+      <div className="mb-3 flex items-center justify-between">
+        <h1 className="text-[22px] font-extrabold tracking-tight text-ink">{t('activity')}</h1>
+        <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'} className="active:scale-95 transition">
+          <Avatar name={userName} size={36} />
+        </button>
+      </div>
+      {activity.length > 0 && (
+        <div className="mb-4 grid grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-line bg-white p-3.5">
+            <div className="text-[12px] font-medium text-ink3">{ar ? 'الداخل' : 'Money in'}</div>
+            <div className="money mt-1 text-[18px] font-extrabold text-success">
+              +{fmtMinor(activity.filter((a) => a.direction === 'in').reduce((s, a) => s + a.amountMinor, 0))}
+              <span className="ms-1 text-[0.62em] font-semibold text-ink3">LYD</span>
+            </div>
+          </div>
+          <div className="rounded-2xl border border-line bg-white p-3.5">
+            <div className="text-[12px] font-medium text-ink3">{ar ? 'الخارج' : 'Money out'}</div>
+            <div className="money mt-1 text-[18px] font-extrabold text-ink">
+              −{fmtMinor(activity.filter((a) => a.direction === 'out').reduce((s, a) => s + a.amountMinor, 0))}
+              <span className="ms-1 text-[0.62em] font-semibold text-ink3">LYD</span>
+            </div>
+          </div>
+        </div>
+      )}
+      {loading && activity.length === 0 ? (
+        <Skeleton rows={4} />
+      ) : error && activity.length === 0 ? (
+        <ErrorState message={error} onRetry={refresh} />
+      ) : activity.length === 0 ? (
+        <EmptyState icon="activity" title={ar ? 'لا يوجد نشاط بعد' : 'No activity yet'}
+          sub={ar ? 'ستظهر حركة أموالك هنا.' : 'Your money moves will show here.'}
+          action={<Button variant="secondary" onClick={() => go('topup')}>{t('addCash')}</Button>} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {grouped.map(([dayLabel, items]) => (
+            <section key={dayLabel}>
+              <div className="mb-2 px-1 text-[12px] font-bold text-ink2">{dayLabel}</div>
+              <div className="flex flex-col gap-2">{items.map((a) => (
+                <ActivityRow key={a.id} a={a} lang={lang}
+                  onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />
+              ))}</div>
+            </section>
+          ))}
+        </div>
+      )}
+      {!!balance?.pendingMinor && (
+        <div className="mt-4 text-center text-[12px] text-ink3">
+          {t('pending')}: <span className="money">{fmtMinor(balance.pendingMinor)} LYD</span>
+        </div>
+      )}
+    </div>
+  );
+}
+/**
+ * The Home "Send money" strip: real people the caller has actually moved money
+ * with, derived from their own activity — never a seeded contact list. Tapping
+ * one sets them as the recipient and goes to the amount keypad, which is the
+ * whole point of putting recents on the home screen.
+ */
+function PeopleStrip({ limit = 8 }: { limit?: number }) {
+  const { lang, activity, go, setScannedRecipient } = useApp();
+  const ar = lang === 'ar';
+  const people = useMemo(() => {
+    const seen = new Map<string, { name: string; last: number }>();
+    for (const a of activity) {
+      const c = a.counterparty;
+      if (!c?.userId || seen.has(c.userId)) continue;
+      seen.set(c.userId, { name: c.name || 'Miirra user', last: a.createdAt });
+      if (seen.size >= limit) break;
+    }
+    return [...seen.entries()]
+      .sort((x, y) => y[1].last - x[1].last)
+      .map(([userId, v]) => ({ userId, name: v.name }));
+  }, [activity, limit]);
+  if (people.length === 0) {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-line bg-canvas p-4">
+        <span className="grid h-10 w-10 place-items-center rounded-full bg-brandtint text-brand"><Icon name="user" className="h-5 w-5" /></span>
+        <span className="flex-1">
+          <span className="block text-[13px] font-bold text-ink">{ar ? 'ابحث عن أشخاص للدفع لهم' : 'Find people to pay'}</span>
+          <span className="mt-0.5 block text-[12px] text-ink2">{ar ? 'ابحث مستخدمي ميرا أو امسح رمز QR.' : 'Search Miirra users or scan a QR.'}</span>
+        </span>
+        <button onClick={() => go('scanQr')} className="grid h-9 w-9 place-items-center rounded-full bg-brandtint text-brand" aria-label="scan"><Icon name="qr" className="h-5 w-5" /></button>
+      </div>
+    );
+  }
+  return (
+    <div className="-mx-1 flex gap-3.5 overflow-x-auto px-1 pb-1 no-scrollbar">
+      {people.map((p) => (
+        <ContactTile key={p.userId} name={p.name}
+          onClick={() => { setScannedRecipient({ userId: p.userId, name: p.name }); go('keypad'); }} />
+      ))}
+    </div>
+  );
+}
+/** Build a shareable receipt payload — the device share sheet when available. */
+function shareReceipt(f: { amountMinor: number; recipient: any; txId?: string } | null, showToast: (m: string) => void, t: (k: string) => string) {
+  const amount = fmtMinor(f?.amountMinor ?? 0);
+  const to = (f?.recipient as any)?.name || '—';
+  const text = `Miirra Pay · ${amount} LYD to ${to}${f?.txId ? ' · ' + f.txId : ''}`;
+  const nav = navigator as any;
+  if (nav.share) { nav.share({ title: t('receipt'), text }).catch(() => showToast(t('copied'))); return; }
+  nav.clipboard?.writeText(text);
+  showToast(t('copied'));
+}
 export function CardHome() {
-  const { lang, balance, activity, loading, error, refresh, go, userName, demo, openReceipt } = useApp();
+  const { lang, balance, activity, loading, error, refresh, go, setTab, userName, demo, openReceipt } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -22,7 +163,6 @@ export function CardHome() {
   }, []);
   const avail = balance?.availableMinor ?? 0;
   const rows = showAll ? activity : activity.slice(0, 6);
-
   /** Day buckets for the activity feed: "Today" / "Yesterday" / a date. */
   const grouped = useMemo(() => {
     const startOfDay = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -33,14 +173,13 @@ export function CardHome() {
       const age = Math.floor((today - startOfDay(a.createdAt)) / dayMs);
       const key = age <= 0 ? (ar ? 'اليوم' : 'Today')
         : age === 1 ? (ar ? 'أمس' : 'Yesterday')
-          : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY' : 'en-GB', { day: 'numeric', month: 'short' });
+        : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY' : 'en-GB', { day: 'numeric', month: 'short' });
       const list = buckets.get(key) ?? [];
       list.push(a);
       buckets.set(key, list);
     }
     return [...buckets.entries()];
   }, [rows, ar]);
-
   // "This week" delta: the net of the caller's own settled movements in the last
   // 7 days, from the same feed the activity list renders — so the headline and
   // the list can never disagree.
@@ -53,66 +192,85 @@ export function CardHome() {
     }
     return { net, count: activity.filter((a) => a.createdAt >= since).length };
   }, [activity]);
-
   return (
-    <div className="px-1 pb-28">
+    <div className="min-h-full bg-canvas">
       {offline && <OfflineBanner lang={lang} />}
-      <TopBar right={
-        <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'} className="active:scale-95 transition"><Avatar name={userName} size={40} /></button>
-      } />
-      <Card className="mb-4">
-        <div className="text-[13px] text-ink2">{t('available')}</div>
-        {loading && !balance
-          ? <div className="skeleton mt-2 h-10 w-3/5" />
-          : <Money minor={avail} className="text-[42px] font-extrabold leading-none tracking-tight text-ink" />}
-
-        {/* Weekly change — direction is stated in words AND shown with an icon,
-            never by colour alone. */}
-        <div className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-bold ${
-          week.net > 0 ? 'bg-successsoft text-success' : week.net < 0 ? 'bg-canvas text-ink2' : 'bg-canvas text-ink3'}`}>
-          <Icon name={week.net > 0 ? 'up' : week.net < 0 ? 'down' : 'activity'} className="h-3.5 w-3.5" />
-          {week.net === 0
-            ? (ar ? `لا تغيير هذا الأسبوع · ${week.count} حركة` : `No change this week · ${week.count} moves`)
-            : (ar
-                ? `${week.net > 0 ? '↑' : '↓'} ${fmtMinor(Math.abs(week.net))} هذا الأسبوع`
-                : `${week.net > 0 ? '+' : '−'}${fmtMinor(Math.abs(week.net))} this week`)}
+      {/* ── Immersive balance card (dark, floating) ────────────────────────── */}
+      <div className="bal-card mx-4 mt-[calc(6px+env(safe-area-inset-top))] px-5 pb-6 pt-4">
+        <div className="flex items-center justify-between">
+          <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'}
+            className="flex items-center gap-2.5 active:scale-95 transition">
+            <Avatar name={userName} size={36} />
+            <span className="text-[14.5px] font-bold text-white/95">{userName}</span>
+          </button>
+          <button onClick={() => { setTab('activity'); go('home'); }} aria-label={ar ? 'الإشعارات' : 'Notifications'}
+            className="relative grid h-9 w-9 place-items-center rounded-full bg-white/12 text-white active:scale-95 transition">
+            <Icon name="bell" className="h-[18px] w-[18px]" />
+            {!!balance?.pendingMinor && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-danger" />}
+          </button>
         </div>
-
-        {!!balance?.pendingMinor && <div className="mt-2 text-[13px] text-ink2">{t('pending')}: <Money minor={balance.pendingMinor} /></div>}
-        {balance?.source === 'tigerbeetle' && (
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-successsoft text-success px-2.5 py-1 text-[11px] font-bold">
-            <Icon name="lock" className="h-3 w-3" /> {ar ? 'دفتر آمن' : 'Secure ledger'}
+        <div className="pt-4 text-center">
+          <div className="text-[12.5px] font-medium text-white/70">{t('available')}</div>
+          {loading && !balance
+            ? <div className="skeleton-dark mx-auto mt-1.5 h-[46px] w-2/5" />
+            : <Money minor={avail} className="mt-1 block text-[42px] font-extrabold leading-none tracking-tight text-white" />}
+          {/* Weekly change — words AND an icon, never colour alone. */}
+          <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-bold text-white">
+            <Icon name={week.net > 0 ? 'up' : week.net < 0 ? 'down' : 'activity'} className="h-3.5 w-3.5" />
+            {week.net === 0
+              ? (ar ? `لا تغيير هذا الأسبوع · ${week.count} حركة` : `No change this week · ${week.count} moves`)
+              : (ar
+                  ? `${week.net > 0 ? '↑' : '↓'} ${fmtMinor(Math.abs(week.net))} هذا الأسبوع`
+                  : `${week.net > 0 ? '+' : '−'}${fmtMinor(Math.abs(week.net))} this week`)}
           </div>
-        )}
-      </Card>
-
-      <div className="mb-3 grid grid-cols-2 gap-3">
+          {!!balance?.pendingMinor && (
+            <div className="mt-2 text-[12.5px] text-white/70">{t('pending')}:{' '}
+              <span className="money">{fmtMinor(balance.pendingMinor)} LYD</span>
+            </div>
+          )}
+          {balance?.source === 'tigerbeetle' && (
+            <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold text-white">
+              <Icon name="lock" className="h-3 w-3" /> {ar ? 'دفتر آمن' : 'Secure ledger'}
+            </div>
+          )}
+        </div>
+      </div>
+      {/* ── 4-up action grid ──────────────────────────────────────────────── */}
+      <div className="mx-4 mt-3.5 grid grid-cols-4 gap-2">
         {demo ? (
-          <div className="flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-line bg-white text-[14px] font-semibold text-ink2">
-            <Icon name="lock" className="h-4 w-4" /> {ar ? 'مدعوم مسبقاً' : 'Pre-funded'}
+          <div className="flex flex-col items-center gap-2 rounded-2xl bg-white py-3.5 shadow-[0_3px_10px_rgba(0,0,0,.04)]">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-canvas text-ink2"><Icon name="lock" className="h-[17px] w-[17px]" /></span>
+            <span className="text-[12px] font-bold text-ink2">{ar ? 'مدعوم مسبقاً' : 'Pre-funded'}</span>
           </div>
         ) : (
-          <Button onClick={() => go('topup')}><Icon name="plus" className="h-5 w-5" /> {t('addCash')}</Button>
+          <ActionTile icon="plus" label={t('addCash')} onClick={() => go('topup')} tone="in" />
         )}
-        <Button variant="secondary" onClick={() => go('withdraw')}><Icon name="up" className="h-5 w-5" /> {t('cashOut')}</Button>
+        <ActionTile icon="bank" label={t('cashOut')} onClick={() => go('withdraw')} tone="out" />
+        <ActionTile icon="down" label={t('request')} onClick={() => go('request')} tone="brand" />
+        <ActionTile icon="send" label={t('payNow')} onClick={() => { setTab('pay'); go('home'); }} tone="neutral" />
       </div>
-      <Button variant="secondary" onClick={() => go('checkout')}><Icon name="qr" className="h-4 w-4" /> {t('payAtStore')}</Button>
-
+      {/* ── KYC nudge ──────────────────────────────────────────────────────── */}
       {balance?.kyc && !balance.kyc.verified && (
-        <Card className="mt-3 flex items-center gap-3" onClick={() => go('verify')}>
-          <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="face" className="h-5 w-5" /></span>
+        <div onClick={() => go('verify')} role="button"
+          className="mx-4 mt-3 flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-white p-3.5 shadow-[0_3px_10px_rgba(0,0,0,.04)] active:scale-[.99] transition">
+          <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-brandtint text-brand"><Icon name="face" className="h-5 w-5" /></span>
           <span className="flex-1">
             <span className="block text-[14px] font-bold text-ink">{ar ? 'أكّد أنّها أنت' : 'Confirm it’s you'}</span>
-            <span className="block text-[12px] text-ink2">{ar ? 'افتح حدوداً أعلى — نحو دقيقتين فقط' : 'Unlock higher limits — about 2 minutes'}</span>
+            <span className="mt-0.5 block text-[12px] text-ink2">{ar ? 'افتح حدوداً أعلى — نحو دقيقتين فقط' : 'Unlock higher limits — about 2 minutes'}</span>
           </span>
           <span className="rounded-full bg-brand px-3 py-1.5 text-[12px] font-bold text-white">{ar ? 'ابدأ' : 'Start'}</span>
-        </Card>
+        </div>
       )}
-
-      <div className="mt-6">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[16px] font-bold text-ink">{t('activity')}</h2>
-          <button onClick={refresh} className="text-[13px] font-semibold text-brand">{t('refresh')}</button>
+      {/* ── Light sheet: people then money ─────────────────────────────────── */}
+      <section className="mt-4 rounded-t-[28px] bg-white px-4 pb-32 pt-5">
+        <div className="mb-3.5 flex items-center justify-between">
+          <h2 className="text-[16px] font-extrabold text-ink">{ar ? 'إرسال الأموال' : 'Send money'}</h2>
+          <button onClick={() => go('recipient')} className="text-[12.5px] font-bold text-brand">{ar ? 'عرض الكل' : 'View all'}</button>
+        </div>
+        <PeopleStrip limit={8} />
+        <div className="mb-3 mt-6 flex items-center justify-between">
+          <h2 className="text-[16px] font-extrabold text-ink">{t('activity')}</h2>
+          <button onClick={refresh} className="text-[12.5px] font-bold text-brand">{t('refresh')}</button>
         </div>
         {loading && activity.length === 0 ? (
           <Skeleton rows={3} />
@@ -128,28 +286,24 @@ export function CardHome() {
                 "when did that happen?" without reading every timestamp. */}
             {grouped.map(([dayLabel, items]) => (
               <section key={dayLabel} className="mb-4">
-                <SectionLabel>{dayLabel}</SectionLabel>
-                <div className="space-y-2">
-                  {items.map((a) => (
-                    <ActivityRow key={a.id} a={a} lang={lang}
-                      onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />
-                  ))}
-                </div>
+                <div className="mb-2 px-1 text-[12px] font-bold text-ink2">{dayLabel}</div>
+                <div className="flex flex-col gap-2">{items.map((a) => (
+                  <ActivityRow key={a.id} a={a} lang={lang}
+                    onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />
+                ))}</div>
               </section>
             ))}
             {activity.length > 6 && (
-              <button onClick={() => setShowAll((s) => !s)} className="mt-1 w-full rounded-full border border-line bg-white py-2.5 text-[13px] font-semibold text-ink2">
+              <button onClick={() => setShowAll((s) => !s)} className="mt-1 w-full rounded-full border border-line bg-white py-2.5 text-[13px] font-bold text-ink2">
                 {showAll ? (ar ? 'عرض أقل' : 'View less') : (ar ? 'عرض الكل' : 'View all')}
               </button>
             )}
           </>
         )}
-      </div>
+      </section>
     </div>
   );
 }
-
-// ── 2. Top up ─────────────────────────────────────────────────────────────────
 export function TopUp() {
   const { lang, go, showToast, setLinkedIban } = useApp();
   const t = makeT(lang);
@@ -161,7 +315,6 @@ export function TopUp() {
   const [result, setResult] = useState<{ ref: string; minor: number } | null>(null);
   const [err, setErr] = useState('');
   const quick = [20, 50, 100, 250];
-
   const doTopup = async () => {
     setErr('');
     let minor; try { minor = toMinor(parseFloat(amount || '0')); } catch { return setErr(ar ? 'مبلغ غير صالح' : 'Enter a valid amount'); }
@@ -173,7 +326,6 @@ export function TopUp() {
       setResult({ ref: r.depositReference || r.id, minor });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
-
   if (result) return (
     <Screen title={ar ? 'شحن الرصيد' : 'Top up'} back={() => go('home')}>
       <Card className="text-center">
@@ -197,14 +349,12 @@ export function TopUp() {
       </div>
     </Screen>
   );
-
   return (
     <Screen title={ar ? 'شحن الرصيد' : 'Top up'} back={() => go('home')}>
       <div className="mb-4 grid grid-cols-2 gap-2 rounded-full border border-line bg-white p-1">
         <button onClick={() => setMode('bank')} className={`min-h-[40px] rounded-full text-[13px] font-semibold ${mode === 'bank' ? 'bg-brand text-white' : 'text-ink2'}`}>{t('bankTransfer')}</button>
         <button onClick={() => setMode('user')} className={`min-h-[40px] rounded-full text-[13px] font-semibold ${mode === 'user' ? 'bg-brand text-white' : 'text-ink2'}`}>{t('fromUser')}</button>
       </div>
-
       {mode === 'bank' ? (
         <>
           <Card className="mb-4">
@@ -228,7 +378,6 @@ export function TopUp() {
           <div className="text-[13px] text-ink2">{ar ? 'شارك رمزك أو معرّفك لتستلم' : 'Share your QR or @handle to get paid'}</div>
         </Card>
       )}
-
       <div className="mb-3 flex gap-2">
         {quick.map((q) => <button key={q} onClick={() => setAmount(String(q))} className="flex min-h-[40px] flex-1 items-center justify-center rounded-full border border-line bg-white text-[14px] font-semibold text-ink2">{q}</button>)}
       </div>
@@ -242,7 +391,6 @@ export function TopUp() {
     </Screen>
   );
 }
-
 // ── 3. Camera IBAN scanner ─────────────────────────────────────────────────────
 export function ScanIban() {
   const { lang, go, showToast } = useApp();
@@ -253,7 +401,6 @@ export function ScanIban() {
   const [ocrBusy, setOcrBusy] = useState(false);
   const [torch, setTorch] = useState(false);
   const cam = useCamera();
-
   const runOcr = async () => {
     setOcrBusy(true); setNote('');
     try {
@@ -263,7 +410,6 @@ export function ScanIban() {
     } catch { setNote(ar ? 'المسح غير متاح' : 'OCR unavailable'); }
     finally { setOcrBusy(false); }
   };
-
   return (
     <Screen title={ar ? 'مسح الآيبان بالكاميرا' : 'Scan IBAN with camera'} back={() => go('topup')}>
       <div className="relative mx-auto aspect-[3/4] w-full max-w-[320px] overflow-hidden rounded-3xl border border-line bg-ink">
@@ -280,7 +426,6 @@ export function ScanIban() {
         </div>
         {cam.state === 'denied' && <div className="absolute inset-x-0 top-2 text-center text-[11px] text-white/70">{t('cameraDenied')}</div>}
       </div>
-
       <div className="mt-4 flex gap-2">
         <Button onClick={runOcr} disabled={ocrBusy || cam.state !== 'on'}>
           {ocrBusy ? <Spinner className="h-4 w-4" /> : <Icon name="scan" className="h-4 w-4" />} {ar ? 'مسح ضوئي' : 'Capture & OCR'}
@@ -292,7 +437,6 @@ export function ScanIban() {
     </Screen>
   );
 }
-
 // ── 4. Withdraw (same account + typed IBAN match) ─────────────────────────────
 export function Withdraw() {
   const { lang, go, linkedIban } = useApp();
@@ -304,7 +448,6 @@ export function Withdraw() {
   const norm = (s: string) => s.replace(/\s+/g, '').toUpperCase();
   const matches = !!linkedIban && norm(typed) === norm(linkedIban);
   const amountMinor = (() => { try { return toMinor(parseFloat(amount || '0')); } catch { return 0; } })();
-
   if (!linkedIban) {
     return (
       <Screen title={t('withdraw')} back={() => go('home')}>
@@ -314,7 +457,6 @@ export function Withdraw() {
       </Screen>
     );
   }
-
   return (
     <Screen title={t('withdraw')} back={() => go('home')}>
       <Card className="mb-4">
@@ -338,10 +480,9 @@ export function Withdraw() {
     </Screen>
   );
 }
-
 // ── 5. Keypad home (Pay tab) ──────────────────────────────────────────────────
 export function KeypadHome() {
-  const { lang, balance, go, showToast, setDraftAmountMinor, initiatePayment, userName, scannedRecipient, setScannedRecipient } = useApp();
+  const { lang, balance, go, showToast, setDraftAmountMinor, initiatePayment, scannedRecipient, setScannedRecipient } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [entry, setEntry] = useState('');
@@ -357,43 +498,47 @@ export function KeypadHome() {
       go('recipient');
     }
   };
+  // Dark money-flow screen: the amount is the only bright thing on it, so the
+  // one decision this screen asks (how much) has nothing competing with it.
   return (
-    <div className="flex min-h-[70vh] flex-col px-1 pb-28">
-      <TopBar right={<button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'} className="active:scale-95 transition"><Avatar name={userName} size={40} /></button>} />
+    <div className="flex min-h-[88vh] flex-col bg-dark px-4 pb-32 text-white">
       {scannedRecipient && (
-        <div className="mb-2 flex items-center justify-center">
-          <span className="inline-flex items-center gap-2 rounded-full bg-brandsoft text-brand px-3 py-1.5 text-[12px] font-semibold">
-            {ar ? 'إلى' : 'To'}: <span dir="ltr" className="truncate max-w-[180px]">{scannedRecipient.name}</span>
-            <button onClick={() => setScannedRecipient(null)} aria-label="clear" className="text-brand/70">✕</button>
-          </span>
-        </div>
+        <button onClick={() => setScannedRecipient(null)}
+          className="mx-auto mt-1 flex max-w-[300px] items-center gap-2 rounded-full bg-white/12 px-3 py-1.5 text-[12px] font-bold text-white">
+          {ar ? 'إلى' : 'To'}: <span dir="ltr" className="truncate max-w-[170px]">{scannedRecipient.name}</span>
+          <span className="text-ondark3">✕</span>
+        </button>
       )}
-      <div className="mb-2 flex items-center justify-center">
-        <div className="rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-semibold text-ink2">
-          <Money minor={balance?.availableMinor ?? 0} />
+      {/* Balance sits under the amount, not above it. */}
+      <div className="mx-auto mt-4 rounded-full bg-white/10 px-3 py-1.5 text-[12px] font-bold text-white/80">
+        <span className="money">{fmtMinor(balance?.availableMinor ?? 0)}</span> <span className="opacity-60">LYD</span> · {t('available')}
+      </div>
+      <div className="my-8 text-center">
+        <div className="money text-[58px] font-extrabold leading-none tracking-tight text-white">
+          {entry ? fmt(amount) : '0.00'}
+          <span className="ms-2 align-top text-[22px] font-bold text-ondark3">LYD</span>
         </div>
       </div>
-      <div className="my-6 text-center text-[56px] font-extrabold leading-none tracking-tight text-ink">
-        {entry ? fmt(amount) : '0.00'}<span className="ms-2 align-top text-lg font-bold text-ink3">LYD</span>
-      </div>
-      <div className="mx-auto grid w-full max-w-[320px] grid-cols-3 gap-3">
-        {['1','2','3','4','5','6','7','8','9','.','0','⌫'].map((k) => (
-          <button key={k} onClick={() => {
-            if (k === '⌫') return setEntry((e) => e.slice(0, -1));
-            if (k === '.') return setEntry((e) => (e.includes('.') ? e : (e || '0') + '.'));
-            setEntry((e) => (e.length < 9 ? e + k : e));
-          }} className="grid min-h-[56px] place-items-center rounded-2xl border border-line bg-white text-[22px] font-bold text-ink active:scale-95">{k}</button>
+      <div className="mx-auto grid w-full max-w-[320px] grid-cols-3 gap-x-3 gap-y-2">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => (
+          <button key={k} aria-label={k === 'del' ? 'Delete' : k}
+            onClick={() => {
+              if (k === 'del') return setEntry((e) => e.slice(0, -1));
+              if (k === '.') return setEntry((e) => (e.includes('.') ? e : (e || '0') + '.'));
+              setEntry((e) => (e.length < 9 ? e + k : e));
+            }} className="b-key">
+            {k === 'del' ? <Icon name="del" className="w-6 h-6" /> : k}
+          </button>
         ))}
       </div>
-      <div className="mx-auto mt-5 grid w-full max-w-[320px] grid-cols-3 gap-2">
-        <button onClick={() => go('request')} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl border border-line bg-white text-[12px] font-semibold text-ink2"><Icon name="down" className="h-5 w-5" />{t('request')}</button>
-        <button onClick={() => go('scanQr')} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl border border-line bg-white text-[12px] font-semibold text-ink2"><Icon name="qr" className="h-5 w-5" />{t('qr')}</button>
-        <button onClick={pay} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl bg-brand text-[12px] font-bold text-white"><Icon name="send" className="h-5 w-5" />{t('payNow')}</button>
+      <div className="mx-auto mt-6 grid w-full max-w-[320px] grid-cols-3 gap-2">
+        <button onClick={() => go('request')} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/8 text-[12px] font-bold text-ondark2 active:scale-95 transition"><Icon name="down" className="h-5 w-5" />{t('request')}</button>
+        <button onClick={() => go('scanQr')} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/8 text-[12px] font-bold text-ondark2 active:scale-95 transition"><Icon name="qr" className="h-5 w-5" />{t('qr')}</button>
+        <button onClick={pay} className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl grad-blue text-[12px] font-extrabold text-white active:scale-95 transition"><Icon name="send" className="h-5 w-5" />{t('payNow')}</button>
       </div>
     </div>
   );
 }
-
 // ── 6. Scan QR ─────────────────────────────────────────────────────────────────
 export function ScanQr() {
   const { lang, go, setDraftAmountMinor, setScannedRecipient, showToast, userName, userId } = useApp();
@@ -455,10 +600,8 @@ export function ScanQr() {
     </Screen>
   );
 }
-
 // ── 7. Recipient & note ────────────────────────────────────────────────────────
 type DirUser = { userId: string; name: string; username?: string | null; phone?: string | null; email?: string | null; imageUrl?: string | null };
-
 export function Recipient() {
   const { lang, go, initiatePayment, draftAmountMinor, activity } = useApp();
   const t = makeT(lang);
@@ -471,9 +614,7 @@ export function Recipient() {
   const [searched, setSearched] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const debounce = useRef<number | undefined>(undefined);
-
   useEffect(() => () => window.clearTimeout(debounce.current), []);
-
   const onQuery = (v: string) => {
     setQ(v);
     window.clearTimeout(debounce.current);
@@ -488,14 +629,12 @@ export function Recipient() {
       finally { setSearching(false); }
     }, 350);
   };
-
   // "All contacts" browses the real Miirra directory (never a fake seeded list).
   const browseAll = async () => {
     setBrowsing(true);
     try { const j = await api.users(''); setAll(j.users || []); } catch { setAll([]); }
     finally { setBrowsing(false); }
   };
-
   // "Recent" is derived from the caller's own money movement — real people they
   // have actually paid or been paid by, newest first. Nothing is invented. The
   // sub-line says HOW they last moved money with that person, which is the
@@ -514,10 +653,8 @@ export function Recipient() {
     }
     return [...seen.values()];
   }, [activity]);
-
   const payUser = (u: DirUser) =>
     initiatePayment({ amountMinor: draftAmountMinor, recipient: { userId: u.userId, name: u.name }, note, source: 'keypad' });
-
   const userRow = (u: DirUser) => (
     <ListRow key={u.userId} onClick={() => payUser(u)}
       leading={<Avatar name={u.name} size={44} imageUrl={u.imageUrl ?? undefined} />}
@@ -525,7 +662,6 @@ export function Recipient() {
       meta={<span dir="ltr">{u.username ? '@' + u.username : (u.phone || u.userId || '')}</span>}
       trailing={<span className="grid h-8 w-8 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="send" className="h-4 w-4" /></span>} />
   );
-
   return (
     <Screen title={t('recipient')} back={() => go('keypad')}>
       <Card className="mb-4">
@@ -540,7 +676,6 @@ export function Recipient() {
           <button onClick={() => go('scanQr')} className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-full bg-brandsoft text-brand" aria-label="scan"><Icon name="qr" className="h-5 w-5" /></button>
         </div>
       </Card>
-
       {/* ── Search results ─────────────────────────────────────────────────── */}
       {results.length > 0 && (
         <>
@@ -552,7 +687,6 @@ export function Recipient() {
         <EmptyState icon="user" title={ar ? 'لا توجد نتائج' : 'No one found'}
           sub={ar ? 'تأكد من الرقم، أو اطلب من المستخدم رمز QR الخاص به.' : 'Check the number, or ask them for their QR.'} />
       )}
-
       {/* ── No query: real recent strip, then the browseable directory ─────── */}
       {!searched && (
         <>
@@ -572,7 +706,6 @@ export function Recipient() {
               </div>
             </section>
           )}
-
           <div className="mb-2.5 flex items-center justify-between px-1">
             <span className="text-[12px] font-semibold text-ink2">{ar ? 'جميع مستخدمي ميرا' : 'All Miirra users'}</span>
             {!all.length && (
@@ -581,7 +714,6 @@ export function Recipient() {
               </button>
             )}
           </div>
-
           {browsing && !all.length && <Skeleton rows={3} />}
           {!browsing && all.length === 0 && (
             <Card className="mb-4">
@@ -598,68 +730,106 @@ export function Recipient() {
           {all.length > 0 && <div className="space-y-2">{all.map(userRow)}</div>}
         </>
       )}
-
       <div className="mt-5"><Input label={t('note')} value={note} onChange={setNote} /></div>
     </Screen>
   );
 }
-
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <div className="mb-2 px-1 text-[12px] font-semibold text-ink2">{children}</div>;
 }
-
 // ── 8. Review + Slide to Pay ───────────────────────────────────────────────────
 export function Review() {
-  const { lang, flow, completeSwipe, go } = useApp();
+  const { lang, flow, completeSwipe, go, userName } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const r = flow.recipient as any;
   const name = r?.name || r?.raw || '—';
   const fee = 0;
+  const big = flow.amountMinor > FACE_VERIFY_LYD * 100;
+  // The confirm step, on the immersive blue gradient: this is the last moment
+  // before money moves, so it gets the heaviest surface in the app.
   return (
-    <Screen title={t('review')} back={() => go('keypad')}>
-      <Card className="text-center">
-        <div className="text-[12px] font-semibold text-ink2">{t('recipient')}</div>
-        <div className="mt-1 text-[17px] font-bold text-ink">{name}</div>
-        <Money minor={flow.amountMinor} className="mt-3 block text-[44px] font-extrabold leading-none tracking-tight text-ink" />
-        {flow.note && <div className="mt-2 text-[13px] text-ink2">{flow.note}</div>}
-      </Card>
-      <Card className="mt-3">
-        <div className="flex items-center justify-between text-[14px]"><span className="text-ink2">{t('fee')}</span><Money minor={fee} /></div>
-        <div className="my-2 border-t border-line" />
-        <div className="flex items-center justify-between"><span className="text-ink2">{t('total')}</span><Money minor={flow.amountMinor + fee} className="text-[16px] font-bold text-ink" /></div>
-      </Card>
-      {flow.error && <div className="mt-3 rounded-xl bg-dangersoft px-3 py-2 text-[13px] font-medium text-danger">{flow.error}</div>}
-      <div className="mt-6">
+    <div className="grad-review flex min-h-[92vh] flex-col px-5 pb-10 pt-[calc(8px+env(safe-area-inset-top))] text-white">
+      <div className="mb-3">
+        <button onClick={() => go('keypad')} aria-label="Back"
+          className="grid h-9 w-9 place-items-center rounded-full text-white/90 active:bg-white/12 transition">
+          <Icon name="chevron" className="h-5 w-5 rotate-180" />
+        </button>
+      </div>
+      <div className="pt-2 text-center">
+        {/* The two parties, overlapping — one glance at who is paying whom. */}
+        <div className="mb-4 flex items-center justify-center">
+          {['me' as const, (name || 'M')[0].toUpperCase()].map((who, i) => (
+            <span key={i}
+              className="grid h-14 w-14 place-items-center rounded-full border-2 border-white/85 bg-white/20 text-[13px] font-extrabold text-white"
+              style={i === 1 ? { marginInlineStart: -12 } : undefined}>
+              {who === 'me' ? ((userName || 'M')[0].toUpperCase()) : who}
+            </span>
+          ))}
+        </div>
+        <div className="text-[13px] text-white/85">{ar ? 'الإرسال إلى' : 'Sending to'} <span className="font-bold text-white">{name}</span></div>
+        <div className="money mt-2 text-[40px] font-extrabold leading-none tracking-tight text-white">
+          {fmtMinor(flow.amountMinor)} <span className="align-top text-[20px] font-bold opacity-80">LYD</span>
+        </div>
+        {flow.note && <div className="mt-2 text-[13px] text-white/75">{flow.note}</div>}
+      </div>
+      <div className="mt-7 rounded-2xl bg-white px-4 shadow-[0_12px_32px_rgba(20,45,115,.16)]">
+        <div className="flex items-center justify-between border-b border-line2 py-3.5 text-[13.5px]">
+          <span className="text-ink3">{t('recipient')}</span><span className="font-bold text-ink">{name}</span>
+        </div>
+        <div className="flex items-center justify-between border-b border-line2 py-3.5 text-[13.5px]">
+          <span className="text-ink3">{ar ? 'الوصول' : 'Arrives'}</span><span className="font-bold text-ink">{ar ? 'فوراً' : 'Instantly'}</span>
+        </div>
+        <div className="flex items-center justify-between border-b border-line2 py-3.5 text-[13.5px]">
+          <span className="text-ink3">{t('fee')}</span>
+          <span className="money font-bold text-ink">{fmtMinor(fee)} <span className="text-[0.62em] text-ink3">LYD</span></span>
+        </div>
+        <div className="flex items-center justify-between py-4">
+          <span className="font-bold text-ink">{t('total')}</span>
+          <span className="money text-[17px] font-extrabold text-ink">{fmtMinor(flow.amountMinor + fee)} <span className="text-[0.62em] text-ink3">LYD</span></span>
+        </div>
+      </div>
+      {flow.error && <div className="mt-4 rounded-2xl bg-white/95 px-3 py-2.5 text-[13px] font-bold text-danger">{flow.error}</div>}
+      <div className="mt-auto pt-8">
         <SlideToPay onComplete={completeSwipe} dir={ar ? 'rtl' : 'ltr'}
-          label={flow.amountMinor > FACE_VERIFY_LYD * 100 ? t('slideToPay') : t('swipeHint')} />
+          label={big ? t('slideToPay') : t('swipeHint')} />
       </div>
-    </Screen>
-  );
-}
-
-// ── 10. Confirmation ───────────────────────────────────────────────────────────
-export function Confirm() {
-  const { lang, lastReceipt, go, setTab } = useApp();
-  const t = makeT(lang);
-  const ar = lang === 'ar';
-  const r = lastReceipt?.recipient as any;
-  return (
-    <div className="flex min-h-[80vh] flex-col items-center justify-center px-2 text-center">
-      <span className="mx-auto mb-5 grid h-24 w-24 place-items-center rounded-full bg-successsoft text-success">
-        <Icon name="check" className="h-12 w-12" />
-      </span>
-      <h2 className="text-[24px] font-extrabold text-ink">{t('success')}</h2>
-      <Money minor={lastReceipt?.amountMinor ?? 0} className="mt-2 block text-[42px] font-extrabold tracking-tight text-ink" />
-      <div className="mt-1 text-[14px] text-ink2">{ar ? 'إلى' : 'to'} {r?.name || '—'}</div>
-      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-semibold text-ink2">
-        <Icon name="wifi" className="h-4 w-4" /> {t('queued')}
-      </div>
-      <div className="mt-8 w-full max-w-[320px]"><Button onClick={() => { setTab('card'); go('home'); }}>{t('done')}</Button></div>
     </div>
   );
 }
-
+// ── 10. Confirmation ───────────────────────────────────────────────────────────
+export function Confirm() {
+  const { lang, lastReceipt, go, setTab, openReceipt } = useApp();
+  const t = makeT(lang);
+  const ar = lang === 'ar';
+  const r = lastReceipt?.recipient as any;
+  // Success state: dark, a halo, and nothing else. The only actions are the
+  // receipt (primary) and going home.
+  return (
+    <div className="flex min-h-[88vh] flex-col items-center justify-center bg-dark px-5 pb-10 text-center text-white">
+      <div className="relative mb-6 grid h-[130px] w-[130px] place-items-center">
+        <span className="sent-halo" />
+        <span className="grid h-[78px] w-[78px] place-items-center rounded-full grad-blue text-white shadow-[0_0_0_12px_rgba(64,123,245,.18),0_12px_30px_rgba(45,98,236,.5)]">
+          <Icon name="check" className="h-8 w-8" />
+        </span>
+      </div>
+      <h2 className="text-[24px] font-extrabold text-white">{t('success')}</h2>
+      <div className="money mt-2 text-[42px] font-extrabold tracking-tight text-white">
+        {fmtMinor(lastReceipt?.amountMinor ?? 0)} <span className="align-top text-[20px] font-bold text-ondark3">LYD</span>
+      </div>
+      <div className="mt-1 text-[14px] text-ondark2">{ar ? 'إلى' : 'to'} {r?.name || '—'}</div>
+      <div className="mt-6 flex items-center justify-center gap-2">
+        <span className="h-11 w-11 rounded-full bg-white/10" />
+        <span className="h-2 w-11 border-t-2 border-dashed border-brand2" />
+        <span className="h-11 w-11 rounded-full bg-white/10" />
+      </div>
+      <div className="mt-8 w-full max-w-[320px] space-y-3">
+        <Button onClick={() => openReceipt(lastReceipt)}>{ar ? 'عرض الإيصال' : 'View receipt'}</Button>
+        <Button variant="secondary" onClick={() => { setTab('card'); go('home'); }}>{t('done')}</Button>
+      </div>
+    </div>
+  );
+}
 // ── 11. Activity row ───────────────────────────────────────────────────────────
 /**
  * One transaction card.
@@ -687,7 +857,6 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
         incoming ? 'bg-successsoft text-success' : 'bg-brandsoft text-brand'}`}>
         <Icon name={incoming ? 'down' : 'up'} className="h-5 w-5" />
       </span>
-
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-bold leading-tight text-ink">{who}</span>
         <span className="mt-1.5 flex items-center gap-1.5">
@@ -695,7 +864,6 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
           <span className="text-[11px] font-medium text-ink3">{timeAgo(a.createdAt, ar)}</span>
         </span>
       </span>
-
       <span className="flex w-[104px] flex-shrink-0 flex-col items-end gap-1.5">
         <span className={`text-[15px] font-extrabold leading-none tabular-nums ${incoming ? 'text-success' : 'text-ink'}`}>
           {incoming ? '+' : '−'}{fmtMinor(a.amountMinor)}
@@ -706,35 +874,65 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
     </Card>
   );
 }
-
 // ── 12. Receipt / mesh sync ─────────────────────────────────────────────────────
 export function Receipt() {
   const { lang, lastReceipt, go, showToast, setTab } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const r = lastReceipt?.recipient as any;
+  const rows: Array<[string, string]> = [
+    [ar ? 'المبلغ' : 'Amount', fmtMinor(lastReceipt?.amountMinor ?? 0) + ' LYD'],
+    [t('fee'), '0.00 LYD'],
+    [t('total'), fmtMinor(lastReceipt?.amountMinor ?? 0) + ' LYD'],
+    [ar ? 'المستلم' : 'Recipient', r?.name || '—'],
+    [t('status'), lastReceipt?.step === 'done' ? (ar ? 'مكتملة' : 'Completed') : (ar ? 'قيد التنفيذ' : 'Pending')],
+  ];
   return (
-    <Screen title={t('receipt')} back={() => { setTab('activity'); go('home'); }}>
-      <Card className="text-center">
-        <div className="text-[12px] font-semibold text-ink2">{t('total')}</div>
-        <Money minor={lastReceipt?.amountMinor ?? 0} className="mt-1 block text-[40px] font-extrabold tracking-tight text-ink" />
-        <div className="mt-1 text-[14px] text-ink2">{r?.name}</div>
-      </Card>
-      <Card className="mt-3">
-        <div className="flex items-center justify-between text-[14px]"><span className="text-ink2">{ar ? 'المبلغ' : 'Amount'}</span><Money minor={lastReceipt?.amountMinor ?? 0} /></div>
-        <div className="my-2 flex items-center justify-between text-[14px]"><span className="text-ink2">{t('fee')}</span><Money minor={0} /></div>
-        <div className="my-2 border-t border-line" />
-        <div className="my-2 flex items-center justify-between text-[14px]"><span className="text-ink2">{ar ? 'الحالة' : 'Status'}</span><span className="font-semibold text-success">{t('queued')}</span></div>
-        <div className="my-2 flex items-center justify-between text-[14px]"><span className="text-ink2">Mesh</span><span className="font-semibold text-ink">{ar ? 'متزامن' : 'Synced'}</span></div>
-      </Card>
-      <div className="mt-5 flex gap-3">
-        <Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(JSON.stringify(lastReceipt)); showToast(t('copied')); }}><Icon name="share" className="h-4 w-4" /> {t('share')}</Button>
-        <Button onClick={() => go('home')}>{t('close')}</Button>
+    <div className="grad-receipt flex min-h-[92vh] flex-col text-white">
+      <div className="px-5 pt-[calc(6px+env(safe-area-inset-top))]">
+        <div className="mb-3 flex items-center justify-between">
+          <button onClick={() => { setTab('activity'); go('home'); }} aria-label="Back"
+            className="grid h-9 w-9 place-items-center rounded-full bg-white/16 text-white active:scale-95 transition">
+            <Icon name="chevron" className="h-5 w-5 rotate-180" />
+          </button>
+          <span className="text-[17px] font-bold">{t('receipt')}</span>
+          <span className="h-9 w-9" />
+        </div>
       </div>
-    </Screen>
+      <div className="flex flex-1 flex-col justify-between rounded-t-[28px] bg-white px-5 pb-8 pt-7 text-ink">
+        <div>
+          <div className="text-center">
+            <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-successsoft text-success">
+              <Icon name="check" className="h-7 w-7" />
+            </div>
+            <div className="text-[13px] font-medium text-ink2">{r?.name || '—'}</div>
+            <div className="money mt-1 text-[36px] font-extrabold tracking-tight text-ink">
+              {fmtMinor(lastReceipt?.amountMinor ?? 0)} <span className="align-top text-[20px] font-bold text-ink3">LYD</span>
+            </div>
+            {lastReceipt?.txId && <div className="mt-1.5 text-[12px] text-ink3" dir="ltr">{lastReceipt.txId}</div>}
+          </div>
+          <div className="mt-6 border-t border-line pt-5">
+            <div className="mb-4 text-[15px] font-extrabold text-ink">{ar ? 'تفاصيل العملية' : 'Transaction details'}</div>
+            <div className="grid grid-cols-2 gap-x-5 gap-y-4">
+              {rows.map(([k, v]) => (
+                <div key={k}>
+                  <div className="mb-1 text-[12px] text-ink3">{k}</div>
+                  <div className="text-[13.5px] font-bold text-ink">{v}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="mt-7 flex items-center gap-3">
+          <Button variant="dark" onClick={() => shareReceipt(lastReceipt, showToast, t)}>
+            <Icon name="share" className="h-4 w-4" /> {t('share')}
+          </Button>
+          <Button onClick={() => { setTab('card'); go('home'); }}>{t('close')}</Button>
+        </div>
+      </div>
+    </div>
   );
 }
-
 // ── 13. Checkout (pay.miirra.com) ───────────────────────────────────────────────
 export function Checkout() {
   const { lang, initiatePayment, go } = useApp();
@@ -764,7 +962,6 @@ export function Checkout() {
     </Screen>
   );
 }
-
 // ── 14. Request money ───────────────────────────────────────────────────────────
 export function RequestScreen() {
   const { lang, go, userName, userId, showToast } = useApp();
@@ -784,7 +981,6 @@ export function RequestScreen() {
     </Screen>
   );
 }
-
 // ── 15. Verify identity (Didit) ─────────────────────────────────────────────────
 export function VerifyScreen() {
   const { lang, go, userId, balance, refresh, showToast } = useApp();
@@ -794,7 +990,6 @@ export function VerifyScreen() {
   const [session, setSession] = useState<{ id?: string; url?: string } | null>(null);
   const [note, setNote] = useState('');
   const verified = !!balance?.kyc?.verified;
-
   const start = async () => {
     setBusy(true); setNote('');
     try {
@@ -808,7 +1003,6 @@ export function VerifyScreen() {
       setNote(cfgErr ? (ar ? 'التحقق غير مفعّل بعد.' : 'Verification isn’t configured yet.') : raw);
     } finally { setBusy(false); }
   };
-
   return (
     <Screen title={ar ? 'التحقق من الهوية' : 'Verify identity'} back={() => go('home')}>
       <Card className="text-center">
@@ -818,7 +1012,6 @@ export function VerifyScreen() {
         <div className="text-[16px] font-bold text-ink">{verified ? (ar ? 'تم التحقق' : 'Verified') : (ar ? 'لنتأكّد أنّها أنت' : 'Let’s confirm it’s you')}</div>
         <p className="mt-1 text-[13px] text-ink2">{verified ? (ar ? 'شكراً لك — حدودك أعلى الآن.' : 'Thanks — your limits are lifted.') : (ar ? 'خطوة سريعة وآمنة عبر Didit — نحو دقيقتين. يرفع حد 299 د.ل / 24 ساعة.' : 'A quick, secure step via Didit — about 2 minutes. It lifts the 299 LYD / 24h limit.')}</p>
       </Card>
-
       {!verified && (
         <>
           <div className="mt-4"><Button onClick={start} disabled={busy}>{busy && <Spinner className="h-4 w-4" />} {ar ? 'تحقق الآن · دقيقتان' : 'Verify now · about 2 min'}</Button></div>
@@ -837,7 +1030,6 @@ export function VerifyScreen() {
     </Screen>
   );
 }
-
 // ── 16. Account (Clerk UserProfile + Miirra panel) ──────────────────────────────
 export function AccountScreen() {
   const { lang, go } = useApp();
@@ -853,7 +1045,6 @@ export function AccountScreen() {
     </div>
   );
 }
-
 // ── 17. Miirra panel (plans / language / sign out) ───────────────────────────────
 export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
   const { lang, setLang, go, cardTier, setCardTier, userName, signOut, userId } = useApp();
@@ -872,7 +1063,6 @@ export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
         </div>
       </Card>
-
       <div className="mb-2 px-1 text-[13px] font-semibold text-ink2">{ar ? 'خطط ميرا' : 'Miirra plans'}</div>
       <div className="grid grid-cols-2 gap-3">
         <TierCard tier="standard" active={cardTier === 'standard'} onClick={() => setCardTier('standard')} lang={lang} />
@@ -882,7 +1072,6 @@ export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
         <span>{t('needMore')}</span><Icon name="chevron" className={`h-4 w-4 transition ${showMax ? 'rotate-90' : ''}`} />
       </button>
       {showMax && <div className="mt-2"><TierCard tier="max" active={cardTier === 'max'} onClick={() => setCardTier('max')} lang={lang} /></div>}
-
       <Card className="mt-3 flex items-center justify-between">
         <div className="text-[14px] font-semibold text-ink">{ar ? 'اللغة' : 'Language'}</div>
         <div className="flex gap-1 rounded-full border border-line p-1">
@@ -890,7 +1079,6 @@ export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
           <button onClick={() => setLang('ar')} className={`min-h-[36px] rounded-full px-3 text-[12px] font-semibold ${lang === 'ar' ? 'bg-brand text-white' : 'text-ink2'}`}>العربية</button>
         </div>
       </Card>
-
       <button onClick={signOut} className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-dangersoft bg-dangersoft px-3 text-[14px] font-semibold text-danger">
         <Icon name="out" className="h-4 w-4" /> {ar ? 'تسجيل الخروج' : 'Sign out'}
       </button>
@@ -899,7 +1087,6 @@ export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
   if (embedded) return <div className="pb-2">{inner}</div>;
   return <Screen title={ar ? 'الحساب والبطاقة' : 'Account & card'} back={() => go('home')}>{inner}</Screen>;
 }
-
 function TierCard({ tier, active, onClick, lang }: { tier: CardTier; active: boolean; onClick: () => void; lang: 'en' | 'ar' }) {
   const t = makeT(lang);
   const ar = lang === 'ar';
@@ -921,7 +1108,6 @@ function TierCard({ tier, active, onClick, lang }: { tier: CardTier; active: boo
     </button>
   );
 }
-
 // ── helpers ──────────────────────────────────────────────────────────────────────
 export function Screen({ title, back, children }: { title: string; back: () => void; children: React.ReactNode }) {
   return (
@@ -934,7 +1120,6 @@ export function Screen({ title, back, children }: { title: string; back: () => v
     </div>
   );
 }
-
 function useCamera() {
   const ref = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<'idle' | 'on' | 'denied'>('idle');

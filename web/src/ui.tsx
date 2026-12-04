@@ -42,18 +42,19 @@ export function Money({ minor, className = '', showCurrency = true }: { minor: n
 
 // ── Button ─────────────────────────────────────────────────────────────────────
 export function Button({ children, onClick, variant = 'primary', disabled, full = true, ariaLabel }: {
-  children: React.ReactNode; onClick?: () => void; variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  children: React.ReactNode; onClick?: () => void; variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'dark';
   disabled?: boolean; full?: boolean; ariaLabel?: string;
 }) {
   const styles: Record<string, string> = {
-    primary: 'bg-brand text-white',
+    primary: 'grad-blue text-white shadow-[0_8px_22px_rgba(45,98,236,.32)]',
     secondary: 'bg-white text-ink border border-line',
     ghost: 'bg-transparent text-ink2',
     danger: 'bg-dangersoft text-danger border border-transparent',
+    dark: 'bg-[#111216] text-white',
   };
   return (
     <button onClick={onClick} disabled={disabled} aria-label={ariaLabel}
-      className={`${full ? 'w-full ' : ''}min-h-[44px] rounded-full px-5 text-[15px] font-semibold flex items-center justify-center gap-2 active:scale-[.99] transition disabled:opacity-50 ${styles[variant]}`}>
+      className={`${full ? 'w-full ' : ''}min-h-[52px] rounded-2xl px-5 text-[15px] font-bold flex items-center justify-center gap-2 active:scale-[.98] transition disabled:opacity-40 ${styles[variant]}`}>
       {children}
     </button>
   );
@@ -107,7 +108,7 @@ export function Avatar({ name, size = 40, imageUrl }: { name: string; size?: num
     return <img className="flex-shrink-0 rounded-full object-cover" alt="" src={imageUrl} style={{ width: size, height: size }} />;
   }
   return (
-    <span className="grid place-items-center rounded-full bg-brandsoft text-brand font-bold flex-shrink-0"
+    <span className="grid place-items-center rounded-full bg-brandtint text-brand font-bold flex-shrink-0"
       style={{ width: size, height: size, fontSize: size * 0.4 }}>
       {(name || 'M')[0].toUpperCase()}
     </span>
@@ -162,9 +163,62 @@ export function StatusPill({ status, pending, lang }: { status: string; pending?
 // ── Chip ──────────────────────────────────────────────────────────────────────
 export function Chip({ label, active, onClick }: { label: string; active?: boolean; onClick?: () => void }) {
   return (
-    <button onClick={onClick} className={`shrink-0 rounded-full px-3.5 min-h-[36px] text-[13px] font-semibold border transition ${active ? 'bg-brand text-white border-brand' : 'bg-white text-ink2 border-line'}`}>
+    <button onClick={onClick} className={`shrink-0 rounded-full px-3.5 min-h-[36px] text-[13px] font-bold border transition ${active ? 'bg-brand text-white border-brand' : 'bg-white text-ink2 border-line'}`}>
       {label}
     </button>
+  );
+}
+
+// ── Action tile (the Home 4-up action grid) ───────────────────────────────────
+export function ActionTile({ icon, label, onClick, tone = 'brand' }: {
+  icon: string; label: string; onClick: () => void; tone?: 'brand' | 'out' | 'in' | 'neutral';
+}) {
+  const ic = tone === 'out' ? 'bg-dangersoft text-danger'
+    : tone === 'in' ? 'bg-successsoft text-success'
+      : tone === 'neutral' ? 'bg-canvas text-ink2'
+        : 'bg-brandtint text-brand';
+  return (
+    <button onClick={onClick}
+      className="flex flex-col items-center gap-2 rounded-2xl bg-white py-3.5 px-2 shadow-[0_3px_10px_rgba(0,0,0,.04)] transition active:scale-[.95] active:bg-canvas">
+      <span className={`grid h-9 w-9 place-items-center rounded-full ${ic}`}><Icon name={icon} className="h-[17px] w-[17px]" /></span>
+      <span className="text-[12px] font-bold text-ink">{label}</span>
+    </button>
+  );
+}
+
+// ── Segmented pill ────────────────────────────────────────────────────────────
+/** A control primitive. Miirra Pay is LYD-only by policy, so this is never
+ *  wired to a currency switcher — it exists for tabs/segments on dark screens. */
+export function SegPill({ options, value, onChange, className = '' }: {
+  options: Array<{ value: string; label: string }>; value: string; onChange: (v: string) => void; className?: string;
+}) {
+  return (
+    <div className={`curr-pill ${className}`} role="tablist">
+      {options.map((o) => (
+        <button key={o.value} role="tab" aria-selected={value === o.value} className={value === o.value ? 'on' : ''}
+          onClick={() => onChange(o.value)}>{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
+// ── PIN pad ───────────────────────────────────────────────────────────────────
+/** Circular 1–9 / 0 / delete pad, used on the dark PIN screen. */
+export function PinPad({ onDigit, onDelete }: { onDigit: (d: string) => void; onDelete: () => void }) {
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
+  return (
+    <div className="grid grid-cols-3 gap-x-6 gap-y-4 justify-items-center">
+      {keys.map((k, i) => {
+        if (k === '') return <span key={i} className="invisible" style={{ width: 64, height: 64 }} />;
+        return (
+          <button key={i} onClick={() => (k === 'del' ? onDelete() : onDigit(k))}
+            aria-label={k === 'del' ? 'Delete' : k}
+            className={`pc-key ${k === 'del' ? 'del' : ''}`}>
+            {k === 'del' ? <Icon name="del" className="w-6 h-6" /> : k}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -172,7 +226,7 @@ export function Chip({ label, active, onClick }: { label: string; active?: boole
 export function EmptyState({ icon = 'warn', title, sub, action }: { icon?: string; title: string; sub?: string; action?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <span className="grid h-20 w-20 place-items-center rounded-full bg-brandsoft text-brand mb-4"><Icon name={icon} className="w-9 h-9" /></span>
+      <span className="grid h-20 w-20 place-items-center rounded-full bg-brandtint text-brand mb-4"><Icon name={icon} className="w-9 h-9" /></span>
       <div className="text-[17px] font-bold text-ink">{title}</div>
       {sub && <div className="mt-1 max-w-[260px] text-[13px] text-ink2">{sub}</div>}
       {action && <div className="mt-5 w-full max-w-[280px]">{action}</div>}
@@ -237,26 +291,28 @@ export function TopBar({ title, right }: { title?: string; right?: React.ReactNo
   );
 }
 
-// ── Bottom navigation (3 tabs + purple Pay FAB) ─────────────────────────────────
+// ── Bottom dock (3 tabs + centre Pay) ─────────────────────────────────────────
+/** A floating dark pill. The app shell is light, so a dark dock grounds it and
+ *  keeps the Pay action the brightest thing at the bottom of the screen. */
 export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: any) => void; lang: Lang; onPay: () => void }) {
   const t = (k: string) => (lang === 'ar' ? ({ card: 'البطاقة', pay: 'ادفع', activity: 'النشاط' } as any)[k] : ({ card: 'Card', pay: 'Pay', activity: 'Activity' } as any)[k]);
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[460px] items-center justify-around px-4 pb-[calc(8px+env(safe-area-inset-bottom))] pt-1"
-      style={{ background: 'linear-gradient(to top, #f5f6f8 65%, rgba(245,246,248,0))' }}>
-      <div className="flex w-full items-center justify-around rounded-full border border-line bg-white/95 px-1.5 py-1.5 backdrop-blur-xl shadow-[0_8px_24px_rgba(13,15,22,.10)]">
-        <TabBtn active={tab === 'card'} onClick={() => setTab('card')} icon="card" label={t('card')} />
+    <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[460px] items-center justify-center px-4 pb-[calc(18px+env(safe-area-inset-bottom))] pt-3"
+      style={{ background: 'linear-gradient(to top, #FFFFFF 62%, rgba(255,255,255,0))' }}>
+      <div className="home-dock">
+        <DockBtn active={tab === 'card'} onClick={() => setTab('card')} icon="card" label={t('card')} />
         <button onClick={onPay} aria-label={t('pay')}
-          className="-mt-6 grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-[0_8px_20px_rgba(109,94,252,.4)] active:scale-95 transition">
+          className="dock-fab grid place-items-center rounded-full grad-blue text-white shadow-[0_8px_20px_rgba(45,98,236,.4)] active:scale-95 transition">
           <Icon name="send" className="w-6 h-6" />
         </button>
-        <TabBtn active={tab === 'activity'} onClick={() => setTab('activity')} icon="activity" label={t('activity')} />
+        <DockBtn active={tab === 'activity'} onClick={() => setTab('activity')} icon="activity" label={t('activity')} />
       </div>
     </nav>
   );
 }
-function TabBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: string; label: string }) {
+function DockBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: string; label: string }) {
   return (
-    <button onClick={onClick} className={`flex w-16 min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold transition ${active ? 'text-brand' : 'text-ink3'}`}>
+    <button onClick={onClick} className={`flex w-16 min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${active ? 'text-white' : 'text-ondark3'}`}>
       <Icon name={icon} className="w-5 h-5" />
       <span>{label}</span>
     </button>
@@ -282,16 +338,15 @@ export function SlideToPay({ onComplete, label, dir = 'ltr', disabled }: { onCom
     if (p >= 0.985) { dragging.current = false; setDone(true); onComplete(); }
   };
   return (
-    <div ref={trackRef} dir={dir} style={{ touchAction: 'none' }}
+    <div ref={trackRef} dir={dir} style={{ touchAction: 'none' }} className="slide-pill"
       onPointerDown={(e) => { if (disabled || done) return; dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); move(e); }}
       onPointerMove={move} onPointerUp={() => { if (dragging.current) { dragging.current = false; if (!done) setPx(0); } }}
-      onPointerCancel={() => { if (dragging.current) { dragging.current = false; setPx(0); } }}
-      className={`relative h-[60px] w-full select-none overflow-hidden rounded-full border border-line bg-white ${disabled ? 'opacity-50' : ''}`}>
-      <div className="pointer-events-none absolute inset-y-0 bg-brand/10" style={{ width: px + T / 2, [dir === 'rtl' ? 'right' : 'left']: 0 } as any} />
+      onPointerCancel={() => { if (dragging.current) { dragging.current = false; setPx(0); } }}>
+      <div className="slide-fill" style={{ width: px + T / 2, [dir === 'rtl' ? 'right' : 'left']: 0 } as any} />
       <div className="absolute inset-0 flex items-center justify-center px-16">
-        <span className="truncate text-[15px] font-semibold text-ink2">{done ? '✓' : label}</span>
+        <span className="truncate text-[15px] font-semibold text-ondark2">{done ? '✓' : label}</span>
       </div>
-      <div className="absolute top-1 grid place-items-center rounded-full bg-brand text-white shadow"
+      <div className="absolute top-1 grid place-items-center rounded-full grad-blue text-white shadow"
         style={{ width: T, height: T, top: 4, [dir === 'rtl' ? 'right' : 'left']: PAD, transform: `translateX(${(dir === 'rtl' ? -1 : 1) * px}px)` } as any}>
         <Icon name="send" className="w-5 h-5" />
       </div>
@@ -307,21 +362,21 @@ export function BiometricModal({ open, amountMinor, recipientName, onConfirm, on
   const ar = lang === 'ar';
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-6 fade-in">
-      <div className="absolute inset-0 bg-ink/45 backdrop-blur-md" />
-      <div className="relative w-full max-w-[360px] rounded-[28px] bg-white px-6 py-7 text-center sheet-up">
+      <div className="absolute inset-0 bg-ink/60 backdrop-blur-md" />
+      <div className="relative w-full max-w-[360px] rounded-[28px] card-dark px-6 py-7 text-center sheet-up">
         <div className="relative mx-auto mb-5 grid h-28 w-28 place-items-center">
-          <span className="absolute inset-0 rounded-full border-2 border-brand/50 pulse-ring" />
-          <span className="absolute inset-3 rounded-full bg-brandsoft" />
-          <span className="grid h-20 w-20 place-items-center rounded-full bg-brandsoft text-brand"><Icon name="face" className="w-12 h-12" /></span>
+          <span className="absolute inset-0 rounded-full border-2 border-brand2/50 pulse-ring" />
+          <span className="absolute inset-3 rounded-full bg-brand/20" />
+          <span className="grid h-20 w-20 place-items-center rounded-full bg-brand/20 text-brand2"><Icon name="face" className="w-12 h-12" /></span>
         </div>
-        <h3 className="text-[19px] font-bold text-ink">{ar ? 'التحقق بالوجه' : 'Face verification'}</h3>
-        <p className="mt-1 text-[13px] text-ink2">{ar ? 'أكد هذه العملية بأمان' : 'Confirm this payment securely'}</p>
-        <div className="my-4 rounded-2xl bg-canvas p-4">
-          <Money minor={amountMinor} className="block text-[26px] font-extrabold text-ink" />
-          <div className="mt-1 text-[13px] text-ink2">{ar ? 'إلى' : 'to'} {recipientName}</div>
+        <h3 className="text-[19px] font-bold text-white">{ar ? 'التحقق بالوجه' : 'Face verification'}</h3>
+        <p className="mt-1 text-[13px] text-ondark3">{ar ? 'أكد هذه العملية بأمان' : 'Confirm this payment securely'}</p>
+        <div className="my-4 rounded-2xl bg-darksurf p-4">
+          <Money minor={amountMinor} className="block text-[26px] font-extrabold text-white" />
+          <div className="mt-1 text-[13px] text-ondark3">{ar ? 'إلى' : 'to'} {recipientName}</div>
         </div>
-        <Button onClick={onConfirm}>{ar ? 'تأكيد بالبصمة' : 'Confirm with biometrics'}</Button>
-        <button onClick={onCancel} className="mt-2 w-full rounded-full py-2.5 text-[14px] font-semibold text-ink2">{ar ? 'إلغاء' : 'Cancel'}</button>
+        <button onClick={onConfirm} className="btn-grad">{ar ? 'تأكيد بالبصمة' : 'Confirm with biometrics'}</button>
+        <button onClick={onCancel} className="mt-2 w-full rounded-full py-2.5 text-[14px] font-semibold text-ondark2">{ar ? 'إلغاء' : 'Cancel'}</button>
       </div>
     </div>
   );

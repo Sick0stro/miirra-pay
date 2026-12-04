@@ -1,23 +1,56 @@
 @import "tailwindcss";
 
+/*
+ * Miirra Pay design tokens — "immersive fintech" direction.
+ *
+ * A payments app has two kinds of screen and they should not look alike:
+ *   - MONEY-FLOW screens (amount, review, PIN, sent) are DARK and immersive so
+ *     the amount is the only thing on the screen and the flow feels weighty.
+ *   - LIST/READING screens (home sheet, contacts, receipt detail) are LIGHT so
+ *     a long list stays legible.
+ * Blue is the accent. Money in/out and status always pair colour with an icon
+ * and a word, never colour alone.
+ */
 @theme {
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
-  --color-canvas: #f5f6f8;
-  --color-surface: #ffffff;
-  --color-ink: #0d0f16;
-  --color-ink2: #5c6470;
-  --color-ink3: #9aa3af;
-  --color-line: #e7e9ee;
-  --color-brand: #6d5efc;
-  --color-brandink: #ffffff;
-  --color-brandsoft: #efeaff;
-  --color-success: #0f9d58;
-  --color-successsoft: #e6f5ee;
-  --color-danger: #d93025;
-  --color-dangersoft: #fdecea;
+
+  /* Light surfaces (lists, reading) */
+  --color-canvas: #F5F6F8;
+  --color-surface: #FFFFFF;
+  --color-ink: #14151A;
+  --color-ink2: #525560;
+  --color-ink3: #8E919B;
+  --color-line: #ECEEF2;
+  --color-line2: #F1F2F5;
+
+  /* Dark surfaces (money flow) */
+  --color-dark: #0A0A0D;
+  --color-dark2: #121318;
+  --color-darkcard: #1B1C22;
+  --color-darksurf: #23252D;
+  --color-darkline: #272932;
+  --color-ondark: #FFFFFF;
+  --color-ondark2: #D0D3DC;
+  --color-ondark3: #8E919B;
+
+  /* Blue accent */
+  --color-brand: #2D62EC;
+  --color-brand2: #4B83F2;
+  --color-brandsoft: #68A0F8;
+  --color-branddeep: #1E52D8;
+  --color-brandtint: #EBF4FF;
+  --color-brandink: #FFFFFF;
+
+  /* Money + status */
+  --color-success: #28C76F;
+  --color-successsoft: #E6F7EE;
+  --color-danger: #FF453A;
+  --color-dangersoft: #FFECEB;
   /* Pending / in-flight money — never success, never danger. */
-  --color-warn: #b45309;
-  --color-warnsoft: #fdf3e3;
+  --color-warn: #B45309;
+  --color-warnsoft: #FDF3E3;
+  /* Merchant accent (LY Pay / partner marks) */
+  --color-teal: #00A3E0;
 }
 
 :root { color-scheme: light; }
@@ -26,7 +59,7 @@ body {
   margin: 0;
   font-family: var(--font-sans);
   color: var(--color-ink);
-  background: var(--color-canvas);
+  background: #050507;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
 }
@@ -34,26 +67,116 @@ body {
 input, select, button, textarea { font-family: var(--font-sans); }
 
 @layer utilities {
+  /* Light card */
   .card { background: #fff; border: 1px solid var(--color-line); border-radius: 20px;
     box-shadow: 0 2px 8px rgba(13, 15, 22, .06); }
-  .pill-primary { background: var(--color-brand); color: #fff; border-radius: 999px; }
-  .pill-secondary { background: #fff; color: var(--color-ink); border: 1px solid var(--color-line); border-radius: 999px; }
+  /* Dark card */
+  .card-dark { background: var(--color-darkcard); border: 1px solid var(--color-darkline);
+    border-radius: 20px; }
   .money { font-variant-numeric: tabular-nums; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
   .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+  /* ── Immersive surfaces ─────────────────────────────────────────────────── */
+  /* Primary blue gradient — every confirm action in the money flow. */
+  .grad-blue { background: linear-gradient(90deg, #356CF0 0%, #639DF8 100%); }
+
+  /* Floating balance card on Home (dark, radial). */
+  .bal-card {
+    background: radial-gradient(125% 110% at 50% 0%, #3154A6 0%, #19284D 52%, #0D1221 100%);
+    border-radius: 32px; color: #fff; position: relative; overflow: hidden;
+    box-shadow: 0 18px 38px rgba(17, 27, 54, .26);
+  }
+  /* Scan-to-pay backdrop. */
+  .grad-scan { background: radial-gradient(120% 55% at 50% 0%, #24386B 0%, #121829 48%, #0A0A0D 100%); }
+  /* Review screen backdrop. */
+  .grad-review { background: linear-gradient(180deg, #2D62EC 0%, #588FF2 45%, #8DBBFA 100%); }
+  /* Receipt header. */
+  .grad-receipt { background: radial-gradient(130% 45% at 50% 0%, #3E6B5C 0%, #1C2E29 45%, #111516 100%); }
+  /* Sign-in / sign-up (the only other full-bleed gradient). */
+  .auth-screen{
+    position:fixed; inset:0; z-index:60; overflow-y:auto; color:#fff;
+    background: radial-gradient(120% 80% at 50% 0%, #2D62EC 0%, #16255C 46%, #0A0A0D 100%);
+    display:flex; align-items:flex-start; justify-content:center;
+    padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+  }
+  .auth-inner{ width:100%; max-width:420px; margin:auto; }
+
+  /* Glass on dark (segment + currency pills). */
+  .glass-dark { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.15);
+    backdrop-filter: blur(8px); }
 }
 
-/* Auth (sign-in/up) — Miirra purple gradient (the only gradient surface). */
-.auth-screen{
-  position:fixed; inset:0; z-index:60; overflow-y:auto; color:#fff;
-  background:linear-gradient(165deg,#6d5efc 0%,#4f46e5 55%,#7c3aed 100%);
-  display:flex; align-items:flex-start; justify-content:center;
-  padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
-}
-.auth-inner{ width:100%; max-width:420px; margin:auto; }
+/* ── Money-flow primitives ────────────────────────────────────────────────── */
+
+/* Segmented pill (a control primitive; Miirra Pay is LYD-only by policy, so it
+   is never used as a currency switcher). */
+.curr-pill{ display:inline-flex; align-items:center; background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.15); border-radius:20px; padding:3px; backdrop-filter:blur(8px); }
+.curr-pill button{ border:none; background:transparent; color:rgba(255,255,255,.7);
+  font-size:11.5px; font-weight:700; padding:4px 11px; border-radius:16px; cursor:pointer;
+  transition:all .18s; letter-spacing:.3px; }
+.curr-pill button.on{ background:#FFFFFF; color:#14151A; box-shadow:0 2px 6px rgba(0,0,0,.2); }
+
+/* Borderless amount keypad (dark money-flow screens). */
+.b-key{ height:54px; border:none; background:transparent; color:#fff; font-size:26px; font-weight:500;
+  display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:14px;
+  transition:background .12s, transform .1s; }
+.b-key:active{ background:rgba(255,255,255,.08); transform:scale(.94); }
+
+/* Circular PIN pad. */
+.pc-key{ width:64px; height:64px; border-radius:50%; border:none; background:#1A1C22; color:#fff;
+  font-size:24px; font-weight:500; display:flex; align-items:center; justify-content:center;
+  cursor:pointer; transition:background .12s, transform .1s; }
+.pc-key:active{ background:var(--color-brand); transform:scale(.93); }
+.pc-key.del{ background:transparent; color:var(--color-ondark3); }
+.pc-key.del:active{ background:rgba(255,255,255,.08); }
+
+/* Slide-to-send pill (Review). */
+.slide-pill{ position:relative; height:58px; border-radius:29px; background:#0C0D11;
+  display:flex; align-items:center; justify-content:center; overflow:hidden;
+  box-shadow:0 10px 26px rgba(0,0,0,.25); touch-action:none; user-select:none; }
+.slide-fill{ position:absolute; left:0; top:0; bottom:0; width:58px; background:rgba(75,131,242,.25);
+  border-radius:29px; }
+.slide-txt{ position:relative; z-index:2; color:#fff; font-size:14.5px; font-weight:500; }
+.slide-handle{ position:absolute; left:5px; top:5px; width:48px; height:48px; border-radius:50%;
+  background:linear-gradient(90deg,#356CF0,#639DF8); color:#fff; display:flex; align-items:center;
+  justify-content:center; cursor:grab; touch-action:none; z-index:3;
+  box-shadow:0 4px 12px rgba(45,98,236,.45); }
+
+/* Floating bottom dock (Home). */
+.home-dock{ position:absolute; bottom:18px; left:50%; transform:translateX(-50%);
+  background:#14151A; border-radius:30px; padding:6px 10px; display:flex; align-items:center;
+  gap:6px; box-shadow:0 12px 30px rgba(0,0,0,.35); z-index:20; }
+/* The centre Pay FAB is 56px against the dock's 42px tabs, so the row is
+   vertically centred on the FAB and the tabs get compensated margin. */
+.home-dock > .dock-fab{ height:56px; width:56px; }
+.dock-btn{ width:42px; height:42px; border-radius:50%; border:none; background:transparent;
+  color:var(--color-ondark3); display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.dock-btn.active{ background:#262832; color:#fff; }
+
+/* Money-sent halo. */
+.sent-halo{ position:absolute; inset:0; border-radius:50%;
+  background:radial-gradient(circle, rgba(64,123,245,.48) 0%, rgba(64,123,245,.12) 52%, transparent 72%); }
+@keyframes halo-pulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.06); opacity: .82; } }
+.sent-halo { animation: halo-pulse 2.4s ease-in-out infinite; }
+
+/* QR scan beam. */
+@keyframes beam { 0%,100% { top: 12px; } 50% { top: calc(100% - 14px); } }
+.scan-beam{ position:absolute; left:8px; right:8px; height:2px;
+  background:linear-gradient(90deg,transparent,var(--color-brand),transparent);
+  animation: beam 2.5s ease-in-out infinite; }
+
+/* Primary gradient action (the money-flow confirm button). */
+.btn-grad{ width:100%; height:52px; border:none; border-radius:14px; cursor:pointer;
+  background:linear-gradient(90deg,#356CF0 0%,#639DF8 100%); color:#fff; font-size:15.5px; font-weight:600;
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  box-shadow:0 8px 22px rgba(45,98,236,.32); transition:transform .12s, opacity .15s; }
+.btn-grad:active{ transform:scale(.98); }
+.btn-grad.disabled{ opacity:.42; pointer-events:none; box-shadow:none; }
 
 /* Motion */
-@keyframes sheet-up { from { transform: translateY(28px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+@keyframes sheet-up { from { transform: translateY(28px); opacity: .4; } to { transform: none; opacity: 1; } }
 .sheet-up { animation: sheet-up .24s cubic-bezier(.2,0,0,1); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .fade-in { animation: fade-in .2s ease; }
@@ -65,5 +188,7 @@ input, select, button, textarea { font-family: var(--font-sans); }
 .spin { animation: spin .7s linear infinite; }
 @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
 .skeleton { background: linear-gradient(90deg,#eceef2 0%,#f5f6f8 50%,#eceef2 100%);
+  background-size: 800px 100%; animation: shimmer 1.3s linear infinite; border-radius: 8px; }
+.skeleton-dark { background: linear-gradient(90deg,#1B1C22 0%,#23252D 50%,#1B1C22 100%);
   background-size: 800px 100%; animation: shimmer 1.3s linear infinite; border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

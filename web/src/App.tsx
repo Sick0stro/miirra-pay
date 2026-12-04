@@ -3,7 +3,7 @@ import { AppProvider, useApp } from './store';
 import { TabBar, BiometricModal, Toast, Button } from './ui';
 import { clerkConfigured, ClerkGate } from './clerk';
 import {
-  CardHome, TopUp, ScanIban, ManageCard, Withdraw, KeypadHome, ScanQr,
+  CardHome, ActivityScreen, TopUp, ScanIban, ManageCard, Withdraw, KeypadHome, ScanQr,
   Recipient, Review, Confirm, Receipt, Checkout, RequestScreen, VerifyScreen, AccountScreen,
 } from './screens';
 
@@ -54,6 +54,7 @@ function Shell() {
   const screen = (() => {
     if (route === 'home') {
       if (tab === 'card') return <CardHome />;
+      if (tab === 'activity') return <ActivityScreen />;
       return <KeypadHome />;
     }
     switch (route) {

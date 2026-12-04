@@ -8,7 +8,7 @@ export type Tab = 'card' | 'pay' | 'activity';
 export type Route =
   | 'home' | 'topup' | 'scanIban' | 'manageCard' | 'keypad'
   | 'scanQr' | 'recipient' | 'review' | 'biometric' | 'confirm'
-  | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify' | 'account';
+  | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify' | 'account' | 'activity';
 
 export type FlowStep = 'idle' | 'review' | 'biometric' | 'settling' | 'done';
 export interface Flow {
@@ -64,7 +64,9 @@ interface AppState {
   confirmBiometric: () => void;
   cancelFlow: () => void;
   lastReceipt: Flow | null;
-  openReceipt: (f: Flow) => void;
+  /** Open the receipt for a settled movement. Accepts `null` so callers can hand
+   *  over the last receipt without guarding it first. */
+  openReceipt: (f: Flow | null) => void;
 
   toast: string | null;
   showToast: (msg: string) => void;
@@ -225,7 +227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const confirmBiometric = useCallback(() => { setFlow((f) => { void settle(f); return f; }); }, [settle]);
   const cancelFlow = useCallback(() => { setFlow(EMPTY_FLOW); setRoute('home'); }, []);
-  const openReceipt = useCallback((f: Flow) => { setLastReceipt(f); setRoute('receipt'); }, []);
+  const openReceipt = useCallback((f: Flow | null) => { if (f) setLastReceipt(f); setRoute('receipt'); }, []);
 
   const value = useMemo<AppState>(() => ({
     lang, setLang, authed, signIn, signOut,
