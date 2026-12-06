@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8791",
-    "deploy": "wrangler deploy",
+    "deploy": "node scripts/verify-web-dist.mjs && wrangler deploy",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
@@ -14,7 +14,7 @@
     "test:e2e": "node tests/e2e.mjs",
     "eval:cbl": "node evals/cbl/run_all_evals.mjs",
     "test:mesh": "node --experimental-strip-types mesh/mesh-adapter.test.mjs",
-    "build:web": "cd web && npm install --no-audit --no-fund && npm run build",
+    "build:web": "cd web && npm install --no-audit --no-fund && npm run build && cd .. && node scripts/verify-web-dist.mjs",
     "dev:web": "cd web && npm run dev"
   },
   "dependencies": {
