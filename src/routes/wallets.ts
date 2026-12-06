@@ -24,6 +24,7 @@ import { maybeDemoFund } from '../demo';
 import { requireKycForOutflow, kycStatus } from '../kyc';
 import { STEP_UP_THRESHOLD_MINOR, needsStepUp } from '../money';
 import { stepUpError, verifyStepUpToken } from '../pin';
+import { assertSourceAllowed, availableSources } from '../payment-sources';
 import { uuid } from '../ids';
 import { parse } from '../validate';
 
@@ -95,6 +96,12 @@ const TransferSchema = z.object({
    * replayed onto a different payment.
    */
   stepUpToken: z.string().optional(),
+  /**
+   * Which source funds this payment. The SERVER validates it (see
+   * src/payment-sources.ts) — a client cannot pick a source the worker
+   * would refuse. Defaults to the internal Miirra balance.
+   */
+  source: z.enum(['miirra', 'card', 'bank']).optional().default('miirra'),
   /**
    * The sender's KYC tier (drives the risk caps). DEV-ONLY override: honored
    * solely when AUTH_DEV_MODE=1 so local + E2E suites can drive a tier without
@@ -340,6 +347,16 @@ walletsRoute.get('/users', requireAuth, async (c) => {
   return c.json({ users: shapeUsers(rows, me.id), configured: true, browsing: false });
 });
 
+// ── GET /api/wallets/sources — what can this user pay with?
+// The Pay-with selector data source. The server decides availability, so the
+// UI renders exactly what the worker will accept.
+walletsRoute.get('/sources', requireAuth, async (c) => {
+  const me = userOf(c);
+  const p2p = c.req.query('kind') !== 'p2m';
+  const sources = await availableSources(c.env, me.id, p2p);
+  return c.json({ sources, p2p });
+});
+
 // ── GET /api/wallets/activity ─────────────────────────────────────────────────
 /**
  * The caller's money movement feed — one row per movement, newest first.
@@ -549,6 +566,11 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
 
   // CBL perimeter: license/sandbox gate (Art. 2/7). Unlicensed → refused.
   requireCblPerimeter({ env: c.env as never, userId: user.id });
+
+  // Payment source: the SERVER decides what is usable, so a forged source
+  // cannot route money through a rail the user has not got. A bank account
+  // is a withdrawal destination, not a P2P funding source (p2p=true).
+  await assertSourceAllowed(c.env, user.id, body.source, true);
 
   // Resolve the receiver to a platform user id (and their tb account).
   let receiverUserId = body.receiver.userId;

@@ -3,14 +3,17 @@ import { AppProvider, useApp } from './store';
 import { TabBar, BiometricModal, Toast, Button } from './ui';
 import { clerkConfigured, ClerkGate } from './clerk';
 import {
-  CardHome, ActivityScreen, TopUp, ScanIban, ManageCard, Withdraw, KeypadHome, ScanQr,
+  CardHome, ActivityScreen, TopUp, ScanIban, ManageCard, Withdraw, KeypadHome,
   Recipient, Review, Confirm, Receipt, Checkout, RequestScreen, VerifyScreen, AccountScreen,
 } from './screens';
 import { PinScreen } from './PinScreen';
+import { useSessionKeeper } from './identity';
+import { PayWithScreen } from './PayWithScreen';
+import { ScanQr } from './QrScreen';
 
 // Dev-only gate (no Clerk configured): light, on-brand.
 function Gate() {
-  const { lang, setLang, signIn } = useApp();
+  const { lang, setLang, signIn, setIdentity } = useApp();
   const [token, setToken] = useState('');
   const [dev, setDev] = useState('');
   const [err, setErr] = useState('');
@@ -18,7 +21,11 @@ function Gate() {
   const submit = async () => {
     if (!token && !dev) return setErr('Enter a token or dev user id');
     setBusy(true); setErr('');
-    try { await signIn(token.trim(), dev.trim()); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    try {
+      await signIn(token.trim(), dev.trim());
+      // Show the dev user id as the display name so the header reads correctly.
+      if (dev.trim()) setIdentity({ name: dev.trim(), username: dev.trim() });
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
     <div className="flex min-h-full items-center justify-center px-6">
@@ -46,6 +53,9 @@ function Gate() {
 }
 
 function Shell() {
+  // Keeps the Clerk bearer token fresh for the WHOLE session (the auth gate
+  // unmounts, so the old interval there died after ~60s -> "Invalid session").
+  useSessionKeeper();
   const { lang, tab, setTab, route, go, demo } = useApp();
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -68,6 +78,7 @@ function Shell() {
       case 'review': return <Review />;
       case 'biometric': return <Review />;
       case 'pin': return <PinScreen />;
+      case 'payWith': return <PayWithScreen />;
       case 'confirm': return <Confirm />;
       case 'receipt': return <Receipt />;
       case 'checkout': return <Checkout />;

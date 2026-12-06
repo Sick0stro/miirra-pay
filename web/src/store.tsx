@@ -8,7 +8,7 @@ export type Tab = 'card' | 'pay' | 'activity';
 export type Route =
   | 'home' | 'topup' | 'scanIban' | 'manageCard' | 'keypad'
   | 'scanQr' | 'recipient' | 'review' | 'biometric' | 'confirm'
-  | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify' | 'account' | 'activity' | 'pin';
+  | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify' | 'account' | 'activity' | 'pin' | 'payWith';
 
 export type FlowStep = 'idle' | 'review' | 'pin' | 'biometric' | 'settling' | 'done';
 export interface Flow {
@@ -22,6 +22,8 @@ export interface Flow {
   idempotencyKey?: string;
   /** One-payment step-up proof from the PIN screen (server-validated). */
   stepUpToken?: string;
+  /** Which rail funds this payment (the Pay-with selector). */
+  paySource?: 'miirra' | 'card' | 'bank';
   txId?: string;
   error?: string;
 }
@@ -64,6 +66,7 @@ interface AppState {
   setLinkedIban: (iban: string | null) => void;
 
   flow: Flow;
+  setFlow: (f: Flow) => void;
   initiatePayment: (p: { amountMinor: number; recipient: Flow['recipient']; note?: string; source: Flow['source'] }) => void;
   completeSwipe: () => void;
   confirmBiometric: () => void;
@@ -93,6 +96,9 @@ interface AppState {
   userUsername: string | null;
   userHasPassword: boolean;
   userHasTwoFactor: boolean;
+
+  /** Push a Clerk profile into the store (Clerk is the source of truth for identity). */
+  setIdentity: (id: { name: string; username?: string | null; imageUrl?: string | null; phone?: string | null }) => void;
   userId: string;
   demo: boolean;
 }
@@ -125,7 +131,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [draftAmountMinor, setDraftAmountMinor] = useState(0);
   const [scannedRecipient, setScannedRecipient] = useState<{ userId: string; name: string } | null>(null);
-  const [userName, setUserName] = useState('Miirra user');
+  // Empty until a real profile resolves; the UI shows a skeleton instead of a
+  // placeholder name so a generic 'Miirra user' can never be mistaken for real.
+  const [userName, setUserName] = useState('');
   const [userImageUrl, setUserImageUrl] = useState<string | null>(null);
   const [userPhone, setUserPhone] = useState<string | null>(null);
   const [userUsername, setUserUsername] = useState<string | null>(null);
@@ -168,7 +176,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const signIn = async (token: string, devUser: string) => {
     setAuth(token, devUser);
     const me = await api.me(); // throws on bad creds
-    setUserName(me.name || me.email || 'Miirra user');
+    // Prefer what we already hold (a Clerk profile pushed by useSessionKeeper)
+    // over the backend's view; fill in only what is still missing.
+    setUserName(me.name || me.email || '');
     setUserImageUrl(me.imageUrl ?? null);
     setUserPhone(me.phone ?? null);
     setUserUsername(me.username ?? null);
@@ -177,6 +187,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUserId(me.id);
     setAuthed(true);
   };
+  const setIdentity = useCallback((id: { name: string; username?: string | null; imageUrl?: string | null; phone?: string | null }) => {
+    if (id.name && id.name !== 'Miirra user') { setUserName(id.name); }
+    if (id.username !== undefined) setUserUsername(id.username ?? null);
+    if (id.imageUrl !== undefined) setUserImageUrl(id.imageUrl ?? null);
+    if (id.phone !== undefined) setUserPhone(id.phone ?? null);
+  }, []);
+
   const signOut = async () => {
     // Clear the Clerk session too (so a different account can sign in), then
     // drop local auth state.
@@ -285,17 +302,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const openReceipt = useCallback((f: Flow | null) => { if (f) setLastReceipt(f); setRoute('receipt'); }, []);
 
   const value = useMemo<AppState>(() => ({
-    lang, setLang, authed, signIn, signOut,
+    lang, setLang, authed, signIn, signOut, setIdentity,
     balance, activity, rails, loading, error, refresh,
     tab, setTab, route, go, back,
     cardTier, setCardTier, frozen, setFrozen,
     linkedIban, setLinkedIban,
-    flow, initiatePayment, completeSwipe, confirmBiometric, confirmPin, cancelFlow, lastReceipt, openReceipt,
+    flow, setFlow, initiatePayment, completeSwipe, confirmBiometric, confirmPin, cancelFlow, lastReceipt, openReceipt,
     toast, showToast,
     draftAmountMinor, setDraftAmountMinor,
     userName, userImageUrl, userPhone, userUsername, userHasPassword, userHasTwoFactor, userId, demo,
       scannedRecipient, setScannedRecipient,
-  }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userImageUrl, userPhone, userUsername, userHasPassword, userHasTwoFactor, userId, demo, scannedRecipient]);
+  }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, setFlow, lastReceipt, toast, draftAmountMinor, userName, userImageUrl, userPhone, userUsername, userHasPassword, userHasTwoFactor, userId, demo, setIdentity, scannedRecipient]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

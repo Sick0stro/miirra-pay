@@ -50,12 +50,30 @@ ok('has integrated + coming_soon',
 
 console.log('\n5. Transfer round-trip shows in activity + moves balance');
 const recvBefore = await j('GET', '/api/wallets/balance', undefined, H2);
-const amt = 12345; // 12.345 LYD
+const amt = 12345; // 12.345 LYD — above the 100 LYD PIN step-up threshold
+const idem = 'ui-smoke-' + RUN;
+
+// Enrol + verify a PIN for THIS payment, exactly as the app does. (The dev-only
+// reset keeps the suite re-runnable against a locked account.)
+await j('POST', '/api/wallets/pin/reset', {});
+const pinSet = await j('POST', '/api/wallets/pin', { pin: '12345' });
+ok('PIN enrolled for the smoke user', pinSet.status === 201, JSON.stringify(pinSet.data));
+const pinOk = await j('POST', '/api/wallets/pin/verify',
+  { pin: '12345', amountMinor: amt, receiverUserId: 'ui-receiver', idempotencyKey: idem });
+ok('PIN verified and a step-up token minted', !!pinOk.data.stepUpToken, JSON.stringify(pinOk.data).slice(0, 120));
+
 const tr = await j('POST', '/api/wallets/transfer', {
-  idempotencyKey: 'ui-smoke-' + RUN,
+  idempotencyKey: idem,
   receiver: { userId: 'ui-receiver' },
   amountMinor: amt,
+  stepUpToken: pinOk.data.stepUpToken,
 });
+ok('the gate actually refuses a payment with NO token',
+  (await j('POST', '/api/wallets/transfer', {
+    idempotencyKey: 'ui-smoke-nogate-' + RUN,
+    receiver: { userId: 'ui-receiver' },
+    amountMinor: amt,
+  })).status === 401);
 ok('transfer 201', tr.status === 201, JSON.stringify(tr.data));
 ok('transfer completed', tr.data.status === 'completed');
 

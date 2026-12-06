@@ -153,12 +153,12 @@ export function VerifiedAvatar({
  * Used by Send-to; it replaces a vertical recents list, which buried the point
  * of "recent" under seven rows of white boxes.
  */
-export function ContactTile({ name, imageUrl, sub, onClick, size = 56 }: {
+export function ContactTile({ name, imageUrl, sub, onClick, size = 52 }: {
   name: string; imageUrl?: string | null; sub?: string; onClick: () => void; size?: number;
 }) {
   return (
     <button onClick={onClick}
-      className="flex w-[72px] max-w-[72px] flex-shrink-0 flex-col items-center gap-2 active:scale-[.97] transition">
+      className="flex w-[64px] max-w-[64px] flex-shrink-0 flex-col items-center gap-1.5 active:scale-[.97] transition">
       <Avatar name={name} size={size} imageUrl={imageUrl} />
       <span className="w-full truncate text-center text-[12px] font-semibold text-ink">{name}</span>
       {sub && <span className="-mt-1.5 w-full truncate text-center text-[10px] font-medium text-ink3">{sub}</span>}
@@ -202,8 +202,11 @@ export function Chip({ label, active, onClick }: { label: string; active?: boole
 }
 
 // ── Action tile (the Home 4-up action grid) ───────────────────────────────────
-export function ActionTile({ icon, label, onClick, tone = 'brand' }: {
-  icon: string; label: string; onClick: () => void; tone?: 'brand' | 'out' | 'in' | 'neutral';
+export function ActionTile({ icon, label, onClick, tone = 'brand', wide = false }: {
+  icon: string; label: string; onClick: () => void;
+  tone?: 'brand' | 'out' | 'in' | 'neutral';
+  /** A wider, primary home-grid tile (2-up) rather than a compact 5-up one. */
+  wide?: boolean;
 }) {
   const ic = tone === 'out' ? 'bg-dangersoft text-danger'
     : tone === 'in' ? 'bg-successsoft text-success'
@@ -211,9 +214,11 @@ export function ActionTile({ icon, label, onClick, tone = 'brand' }: {
         : 'bg-brandtint text-brand';
   return (
     <button onClick={onClick}
-      className="flex flex-col items-center gap-2 rounded-2xl bg-white py-3.5 px-2 shadow-[0_3px_10px_rgba(0,0,0,.04)] transition active:scale-[.95] active:bg-canvas">
-      <span className={`grid h-9 w-9 place-items-center rounded-full ${ic}`}><Icon name={icon} className="h-[17px] w-[17px]" /></span>
-      <span className="text-[12px] font-bold text-ink">{label}</span>
+      className={`flex ${wide ? 'flex-row items-center gap-3 px-4 py-4' : 'flex-col items-center gap-2 py-3.5 px-2'} rounded-2xl bg-white ${wide ? '' : 'shadow-[0_3px_10px_rgba(0,0,0,.04)]'} transition active:scale-[.97] active:bg-canvas`}>
+      <span className={`grid ${wide ? 'h-10 w-10' : 'h-9 w-9'} flex-shrink-0 place-items-center rounded-full ${ic}`}>
+        <Icon name={icon} className={wide ? 'h-5 w-5' : 'h-[17px] w-[17px]'} />
+      </span>
+      <span className={wide ? 'text-[15px] font-extrabold text-ink' : 'text-[12px] font-bold text-ink'}>{label}</span>
     </button>
   );
 }
@@ -265,17 +270,17 @@ export function EmptyState({ icon = 'warn', title, sub, action }: { icon?: strin
     </div>
   );
 }
-export function Skeleton({ rows = 3 }: { rows?: number }) {
+export function Skeleton({ rows = 3, dark = false }: { rows?: number; dark?: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="flex items-center gap-3 card p-4">
-          <div className="skeleton h-10 w-10 rounded-full" />
+        <div key={i} className={dark ? "card-dark flex items-center gap-3 p-4" : "card flex items-center gap-3 p-4"}>
+          <div className={dark ? "skeleton-dark h-10 w-10 rounded-full" : "skeleton h-10 w-10 rounded-full"} />
           <div className="flex-1">
-            <div className="skeleton h-4 w-2/5 mb-2" />
-            <div className="skeleton h-3 w-1/4" />
+            <div className={dark ? "skeleton-dark h-4 w-2/5 mb-2" : "skeleton h-4 w-2/5 mb-2"} />
+            <div className={dark ? "skeleton-dark h-3 w-1/4" : "skeleton h-3 w-1/4"} />
           </div>
-          <div className="skeleton h-5 w-16" />
+          <div className={dark ? "skeleton-dark h-5 w-16" : "skeleton h-5 w-16"} />
         </div>
       ))}
     </div>
@@ -334,7 +339,7 @@ export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: 
       <div className="home-dock">
         <DockBtn active={tab === 'card'} onClick={() => setTab('card')} icon="card" label={t('card')} />
         <button onClick={onPay} aria-label={t('pay')}
-          className="dock-fab grid place-items-center rounded-full grad-blue text-white shadow-[0_8px_20px_rgba(45,98,236,.4)] active:scale-95 transition">
+          className="dock-fab grid place-items-center rounded-full grad-blue text-white shadow-[0_6px_16px_rgba(45,98,236,.45)] active:scale-95 transition">
           <Icon name="send" className="w-6 h-6" />
         </button>
         <DockBtn active={tab === 'activity'} onClick={() => setTab('activity')} icon="activity" label={t('activity')} />

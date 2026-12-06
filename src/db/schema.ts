@@ -567,6 +567,33 @@ export const walletProfiles = schema.table(
 // A PIN is NOT a substitute for Didit KYC: it proves "this is the person
 // holding the device", while KYC proves "this is who they claim to be".
 
+// ── Linked payment cards (the "Pay with" selector) ──────────────────────────
+// A user may link a card to pay with. Only the LAST FOUR digits are stored —
+// a PAN, CVV or expiry is never persisted, so a database leak cannot yield a
+// usable card. The card is a PULL rail: it can fund a payment, and it is
+// subject to the rail's per-transfer limit in addition to the tier cap.
+
+export const paymentCards = schema.table(
+  'payment_cards',
+  {
+    id: uuid('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    /** Last four digits ONLY. */
+    last4: text('last4').notNull(),
+    /** visa | mastercard | amex | … */
+    brand: text('brand').notNull(),
+    /** Set when the rail reports a spendable balance. */
+    availableMinor: bigint('available_minor', { mode: 'number' }),
+    active: boolean('active').notNull().default(true),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [
+    index('payment_cards_user_idx').on(t.userId),
+    uniqueIndex('payment_cards_user_last4_uq').on(t.userId, t.last4),
+  ],
+);
+
 export const walletPins = schema.table(
   'wallet_pins',
   {

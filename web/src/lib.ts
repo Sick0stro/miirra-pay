@@ -151,6 +151,10 @@ export const api = {
    */
   pinVerify: (p: { pin: string; amountMinor: number; receiverUserId: string; idempotencyKey: string }) =>
     req<{ stepUpToken: string; expiresInMs: number }>('POST', '/api/wallets/pin/verify', p),
+  /** What can this user pay with? The SERVER decides availability. */
+  sources: (p2p = true) =>
+    req<{ sources: Array<{ source: 'miirra' | 'card' | 'bank'; label: string; available: boolean; reason?: string }>; p2p: boolean }>(
+      'GET', `/api/wallets/sources?kind=${p2p ? 'p2p' : 'p2m'}`),
   /** Directory lookup. An empty/omitted `q` browses the cohort (All contacts). */
   users: (q?: string | null) =>
     req<{ users: Array<{ userId: string; name: string; username?: string | null; phone?: string | null; email?: string | null; imageUrl?: string | null }>; configured: boolean }>(
@@ -265,6 +269,7 @@ export const STR: Dict = {
   cameraDenied: { en: 'Camera unavailable — use manual entry', ar: 'الكاميرا غير متاحة — أدخل يدوياً' },
   pointCamera: { en: 'Point the camera at a code', ar: 'وجّه الكاميرا إلى الرمز' },
   requestAmount: { en: 'Amount to request (optional)', ar: 'المبلغ المطلوب (اختياري)' },
+  refresh: { en: 'Refresh', ar: 'تحديث' },
 };
 
 export function makeT(lang: Lang) {
