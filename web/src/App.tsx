@@ -6,6 +6,7 @@ import {
   CardHome, ActivityScreen, TopUp, ScanIban, ManageCard, Withdraw, KeypadHome, ScanQr,
   Recipient, Review, Confirm, Receipt, Checkout, RequestScreen, VerifyScreen, AccountScreen,
 } from './screens';
+import { PinScreen } from './PinScreen';
 
 // Dev-only gate (no Clerk configured): light, on-brand.
 function Gate() {
@@ -66,6 +67,7 @@ function Shell() {
       case 'recipient': return <Recipient />;
       case 'review': return <Review />;
       case 'biometric': return <Review />;
+      case 'pin': return <PinScreen />;
       case 'confirm': return <Confirm />;
       case 'receipt': return <Receipt />;
       case 'checkout': return <Checkout />;
@@ -78,7 +80,7 @@ function Shell() {
 
   const showBar = route === 'home';
   return (
-    <div className="mx-auto min-h-full max-w-[460px] px-4">
+    <div className="mx-auto min-h-full w-full max-w-[460px] px-4 sm:max-w-[560px] sm:px-6 lg:max-w-[720px] xl:max-w-[860px]">
       {demo && (
         <div className="flex justify-center pt-[calc(8px+env(safe-area-inset-top))]">
           <span className="rounded-full bg-brand px-3 py-1 text-[10px] font-bold tracking-widest text-white">

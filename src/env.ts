@@ -77,6 +77,14 @@ export type AppEnv = {
     /** '1' = demo mode: any account transacts on the real ledger, pre-funded. */
     DEMO_MODE?: string;
 
+    /**
+     * HMAC secret for step-up tokens (src/pin.ts). Server-side only. When unset
+     * a development fallback is used, which is acceptable locally but MUST be
+     * set in production — otherwise a leaked token from one deploy cannot be
+     * distinguished from one forged for another.
+     */
+    STEP_UP_SECRET?: string;
+
     /** Clerk secret key — server-side only; used for the user directory. */
     CLERK_SECRET_KEY?: string;
 

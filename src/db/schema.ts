@@ -558,6 +558,33 @@ export const walletProfiles = schema.table(
   (t) => [index('wallet_profiles_org_idx').on(t.orgId)],
 );
 
+// ── Wallet PINs (step-up authentication) ────────────────────────────────────
+// The 5-digit PIN a user sets to authorise payments at/above the step-up
+// threshold. Only a PBKDF2 hash + salt are stored — the PIN itself is
+// unrecoverable by design, including by us. Failed attempts and a lockout
+// window live here so brute force is a server-side control, not a UI one.
+//
+// A PIN is NOT a substitute for Didit KYC: it proves "this is the person
+// holding the device", while KYC proves "this is who they claim to be".
+
+export const walletPins = schema.table(
+  'wallet_pins',
+  {
+    userId: text('user_id').primaryKey(),
+    /** PBKDF2-SHA256 hash, hex. Never the PIN itself. */
+    pinHash: text('pin_hash').notNull(),
+    /** Per-user random salt, hex. */
+    pinSalt: text('pin_salt').notNull(),
+    iterations: integer('iterations').notNull().default(100000),
+    failedAttempts: integer('failed_attempts').notNull().default(0),
+    /** Epoch ms until which verification is refused (lockout), or null. */
+    lockedUntil: bigint('locked_until', { mode: 'number' }),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [index('wallet_pins_locked_idx').on(t.lockedUntil)],
+);
+
 // ── Wallet transactions (queryable per-account mirror of the ledger) ──────────
 // TigerBeetle is the ledger of record, but you can't scan it for history on
 // every request. Every posted/pending movement is ALSO written here, one row

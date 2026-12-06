@@ -14,10 +14,12 @@ import { webhooksRoute } from './routes/webhooks';
 import { verificationsRoute } from './routes/verifications';
 import { diditWebhooksRoute } from './routes/didit-webhooks';
 import { walletsRoute } from './routes/wallets';
+import { pinRoute } from './routes/pin';
 import { withdrawalsRoute } from './routes/withdrawals';
 import { complianceRoute } from './routes/compliance';
 import { healthRoute } from './routes/health';
 import { devRoute } from './routes/dev';
+import { myClerkProfile } from './clerk-profile';
 
 /**
  * Miirra Pay — the LYD payments worker.
@@ -71,7 +73,30 @@ app.get('/v1/me', requireAuth, async (c) => {
     accountType = row?.account_type ?? 'individual';
     orgId = row?.org_id ?? null;
   } catch { /* default */ }
-  return c.json({ id: u.id, email: u.email, name: u.name, accountType, orgId });
+
+  // The wallet shows the caller's name, photo and security state, so resolve
+  // the whole Clerk record rather than the auth layer (which has no name for a
+  // phone-only signup).
+  const me = await myClerkProfile(c.env, u.id);
+  const name = me.name ?? u.name ?? u.email ?? 'Miirra user';
+  return c.json({
+    id: u.id,
+    email: me.email ?? u.email,
+    name,
+    firstName: me.first,
+    lastName: me.last,
+    imageUrl: me.imageUrl,
+    phone: me.phone,
+    phones: me.phones,
+    username: me.username,
+    emails: me.emails,
+    externals: me.externals,
+    hasPassword: me.hasPassword,
+    hasTwoFactor: me.hasTwoFactor,
+    createdAt: me.createdAt,
+    accountType,
+    orgId,
+  });
 });
 
 // The webhook routes are mounted at the TOP level (not under /api) because the
@@ -84,6 +109,7 @@ app.route('/api/topups', topupsRoute);
 app.route('/api/payments', paymentsRoute);
 app.route('/api/verifications', verificationsRoute);
 app.route('/api/wallets', walletsRoute);
+  app.route('/api/wallets/pin', pinRoute);
 app.route('/api/withdrawals', withdrawalsRoute);
 app.route('/api/compliance', complianceRoute);
 

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  api, isAuthed, setAuth, toMinor, FACE_VERIFY_LYD, newIdem,
+  api, isAuthed, setAuth, toMinor, FACE_VERIFY_LYD, PIN_STEP_UP_LYD, newIdem,
   type Balance, type Activity, type Rail, type Contact, type Lang,
 } from './lib';
 
@@ -8,15 +8,20 @@ export type Tab = 'card' | 'pay' | 'activity';
 export type Route =
   | 'home' | 'topup' | 'scanIban' | 'manageCard' | 'keypad'
   | 'scanQr' | 'recipient' | 'review' | 'biometric' | 'confirm'
-  | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify' | 'account' | 'activity';
+  | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify' | 'account' | 'activity' | 'pin';
 
-export type FlowStep = 'idle' | 'review' | 'biometric' | 'settling' | 'done';
+export type FlowStep = 'idle' | 'review' | 'pin' | 'biometric' | 'settling' | 'done';
 export interface Flow {
   step: FlowStep;
   amountMinor: number;
   recipient: Contact | { userId?: string; raw?: string; name: string };
   note: string;
   source: 'keypad' | 'qr' | 'checkout' | 'withdraw' | 'request';
+  /** Idempotency key minted when the flow starts, so the step-up token the PIN
+   *  screen mints is bound to the same key the transfer will use. */
+  idempotencyKey?: string;
+  /** One-payment step-up proof from the PIN screen (server-validated). */
+  stepUpToken?: string;
   txId?: string;
   error?: string;
 }
@@ -62,6 +67,8 @@ interface AppState {
   initiatePayment: (p: { amountMinor: number; recipient: Flow['recipient']; note?: string; source: Flow['source'] }) => void;
   completeSwipe: () => void;
   confirmBiometric: () => void;
+  /** Called by the PIN screen with the step-up token it minted. */
+  confirmPin: (stepUpToken: string) => void;
   cancelFlow: () => void;
   lastReceipt: Flow | null;
   /** Open the receipt for a settled movement. Accepts `null` so callers can hand
@@ -80,6 +87,12 @@ interface AppState {
   setScannedRecipient: (r: { userId: string; name: string } | null) => void;
 
   userName: string;
+  /** Clerk profile photo, when the user has one (avatar shows the real face). */
+  userImageUrl: string | null;
+  userPhone: string | null;
+  userUsername: string | null;
+  userHasPassword: boolean;
+  userHasTwoFactor: boolean;
   userId: string;
   demo: boolean;
 }
@@ -113,6 +126,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [draftAmountMinor, setDraftAmountMinor] = useState(0);
   const [scannedRecipient, setScannedRecipient] = useState<{ userId: string; name: string } | null>(null);
   const [userName, setUserName] = useState('Miirra user');
+  const [userImageUrl, setUserImageUrl] = useState<string | null>(null);
+  const [userPhone, setUserPhone] = useState<string | null>(null);
+  const [userUsername, setUserUsername] = useState<string | null>(null);
+  const [userHasPassword, setUserHasPassword] = useState(false);
+  const [userHasTwoFactor, setUserHasTwoFactor] = useState(false);
   const [userId, setUserId] = useState('');
   const [demo, setDemo] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -151,6 +169,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuth(token, devUser);
     const me = await api.me(); // throws on bad creds
     setUserName(me.name || me.email || 'Miirra user');
+    setUserImageUrl(me.imageUrl ?? null);
+    setUserPhone(me.phone ?? null);
+    setUserUsername(me.username ?? null);
+    setUserHasPassword(!!me.hasPassword);
+    setUserHasTwoFactor(!!me.hasTwoFactor);
     setUserId(me.id);
     setAuthed(true);
   };
@@ -176,7 +199,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ── The ONE payment state machine every path runs through ──────────────────
   const initiatePayment: AppState['initiatePayment'] = useCallback((p) => {
-    setFlow({ step: 'review', amountMinor: p.amountMinor, recipient: p.recipient, note: p.note || '', source: p.source });
+    setFlow({
+      step: 'review',
+      amountMinor: p.amountMinor,
+      recipient: p.recipient,
+      note: p.note || '',
+      source: p.source,
+      // Minted up front so the PIN screen can bind its step-up token to the
+      // exact key this flow will transfer with.
+      idempotencyKey: newIdem('pay'),
+    });
     setRoute('review');
   }, []);
 
@@ -195,12 +227,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         txId = r.id;
       } else {
         const r = await api.transfer({
-          idempotencyKey: newIdem('pay'),
+          idempotencyKey: f.idempotencyKey || newIdem('pay'),
           receiver: 'userId' in f.recipient && (f.recipient as any).userId
             ? { userId: (f.recipient as any).userId }
             : { raw: (f.recipient as any).raw },
           amountMinor: f.amountMinor,
           note: f.note || undefined,
+          ...(f.stepUpToken ? { stepUpToken: f.stepUpToken } : {}),
         });
         txId = r.id;
       }
@@ -214,11 +247,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refresh, showToast]);
 
+  /**
+   * Slide-to-confirm. Above the PIN threshold the flow stops at the PIN screen
+   * (or the biometric screen above the face threshold, which is the stronger
+   * factor and stands in for a PIN). The PIN screen calls `confirmPin`.
+   */
   const completeSwipe = useCallback(() => {
     setFlow((f) => {
       if (f.amountMinor > FACE_VERIFY_LYD * 100) {
         setRoute('biometric');
         return { ...f, step: 'biometric' };
+      }
+      if (f.amountMinor >= PIN_STEP_UP_LYD * 100) {
+        setRoute('pin');
+        return { ...f, step: 'pin' };
       }
       void settle(f);
       return f;
@@ -226,6 +268,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [settle]);
 
   const confirmBiometric = useCallback(() => { setFlow((f) => { void settle(f); return f; }); }, [settle]);
+
+  /**
+   * The PIN screen's success path: the step-up token it minted rides with the
+   * transfer, so the server can confirm the proof is for THIS payment.
+   */
+  const confirmPin = useCallback((stepUpToken: string) => {
+    setFlow((f) => {
+      if (stepUpToken) (f as Flow & { stepUpToken?: string }).stepUpToken = stepUpToken;
+      void settle({ ...f, stepUpToken } as Flow & { stepUpToken?: string });
+      return f;
+    });
+  }, [settle]);
+
   const cancelFlow = useCallback(() => { setFlow(EMPTY_FLOW); setRoute('home'); }, []);
   const openReceipt = useCallback((f: Flow | null) => { if (f) setLastReceipt(f); setRoute('receipt'); }, []);
 
@@ -235,12 +290,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tab, setTab, route, go, back,
     cardTier, setCardTier, frozen, setFrozen,
     linkedIban, setLinkedIban,
-    flow, initiatePayment, completeSwipe, confirmBiometric, cancelFlow, lastReceipt, openReceipt,
+    flow, initiatePayment, completeSwipe, confirmBiometric, confirmPin, cancelFlow, lastReceipt, openReceipt,
     toast, showToast,
     draftAmountMinor, setDraftAmountMinor,
-    userName, userId, demo,
+    userName, userImageUrl, userPhone, userUsername, userHasPassword, userHasTwoFactor, userId, demo,
       scannedRecipient, setScannedRecipient,
-  }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userId, demo, scannedRecipient]);
+  }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, lastReceipt, toast, draftAmountMinor, userName, userImageUrl, userPhone, userUsername, userHasPassword, userHasTwoFactor, userId, demo, scannedRecipient]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

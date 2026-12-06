@@ -104,13 +104,45 @@ export function ListRow({ leading, title, meta, trailing, onClick }: {
 
 // ── Avatar ────────────────────────────────────────────────────────────────────
 export function Avatar({ name, size = 40, imageUrl }: { name: string; size?: number; imageUrl?: string | null }) {
-  if (imageUrl) {
-    return <img className="flex-shrink-0 rounded-full object-cover" alt="" src={imageUrl} style={{ width: size, height: size }} />;
-  }
-  return (
-    <span className="grid place-items-center rounded-full bg-brandtint text-brand font-bold flex-shrink-0"
-      style={{ width: size, height: size, fontSize: size * 0.4 }}>
+  const node = imageUrl
+    ? <img className="h-full w-full rounded-full object-cover" alt="" src={imageUrl} />
+    : <span className="grid h-full w-full place-items-center rounded-full bg-brandtint font-bold text-brand"
+      style={{ fontSize: size * 0.4 }}>
       {(name || 'M')[0].toUpperCase()}
+    </span>;
+  return (
+    <span className="flex-shrink-0" style={{ width: size, height: size }}>
+      {node}
+    </span>
+  );
+}
+
+/**
+ * The profile avatar with an optional VERIFIED ring.
+ *
+ * A completed identity check is an achievement the user should be able to see at
+ * a glance — it is also what lifts their sending limits, so it is the single
+ * most useful thing to put on their face. The badge is a word ("Verified")
+ * rendered in the accessible label, never colour alone.
+ */
+export function VerifiedAvatar({
+  name, imageUrl, verified, size = 40, ring = 2.5,
+}: { name: string; imageUrl?: string | null; verified?: boolean; size?: number; ring?: number }) {
+  return (
+    <span className="relative inline-flex flex-shrink-0" style={{ width: size, height: size }}>
+      <Avatar name={name} size={size} imageUrl={imageUrl} />
+      {verified && (
+        <span
+          className="absolute -bottom-0.5 -right-0.5 grid place-items-center rounded-full bg-success text-white ring-2 ring-white"
+          style={{ width: size * 0.42, height: size * 0.42 }}
+          role="img" aria-label="Verified">
+          <svg viewBox="0 0 24 24" fill="none" className="h-[62%] w-[62%]" stroke="currentColor" strokeWidth="3.4"
+            strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l5 5L20 6" /></svg>
+        </span>
+      )}
+      {ring > 0 && !verified && (
+        <span className="pointer-events-none absolute inset-0 rounded-full border border-black/5" style={{ borderWidth: ring }} />
+      )}
     </span>
   );
 }
@@ -126,7 +158,7 @@ export function ContactTile({ name, imageUrl, sub, onClick, size = 56 }: {
 }) {
   return (
     <button onClick={onClick}
-      className="flex w-[72px] flex-shrink-0 flex-col items-center gap-2 active:scale-[.97] transition">
+      className="flex w-[72px] max-w-[72px] flex-shrink-0 flex-col items-center gap-2 active:scale-[.97] transition">
       <Avatar name={name} size={size} imageUrl={imageUrl} />
       <span className="w-full truncate text-center text-[12px] font-semibold text-ink">{name}</span>
       {sub && <span className="-mt-1.5 w-full truncate text-center text-[10px] font-medium text-ink3">{sub}</span>}

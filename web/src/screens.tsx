@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { UserProfile } from '@clerk/react';
 import { useApp } from './store';
+import { clerkConfigured } from './clerk';
 import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity, type CardTier } from './lib';
 import {
   Icon, Money, Button, Input, Card, ListRow, Avatar, Chip, EmptyState, Skeleton, ErrorState,
   Spinner, Sheet, TopBar, SlideToPay, BiometricModal, OfflineBanner, ContactTile, StatusPill,
-  ActionTile, SegPill, PinPad,
+  ActionTile, SegPill, PinPad, VerifiedAvatar,
 } from './ui';
 
 // ── 1. Home (Card tab) ───────────────────────────────────────────────────────
@@ -17,7 +18,7 @@ import {
  * my money go?" is answerable without summing rows by hand.
  */
 export function ActivityScreen() {
-  const { lang, balance, activity, loading, error, refresh, go, userName, openReceipt } = useApp();
+  const { lang, balance, activity, loading, error, refresh, go, userName, userImageUrl, openReceipt } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -47,8 +48,8 @@ export function ActivityScreen() {
       {offline && <OfflineBanner lang={lang} />}
       <div className="mb-3 flex items-center justify-between">
         <h1 className="text-[22px] font-extrabold tracking-tight text-ink">{t('activity')}</h1>
-        <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'} className="active:scale-95 transition">
-          <Avatar name={userName} size={36} />
+        <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'} className="-m-1 grid h-11 w-11 place-items-center rounded-full active:scale-95 transition">
+          <VerifiedAvatar name={userName} imageUrl={userImageUrl} verified={!!balance?.kyc?.verified} size={36} />
         </button>
       </div>
       {activity.length > 0 && (
@@ -132,7 +133,7 @@ function PeopleStrip({ limit = 8 }: { limit?: number }) {
     );
   }
   return (
-    <div className="-mx-1 flex gap-3.5 overflow-x-auto px-1 pb-1 no-scrollbar">
+    <div className="flex w-full gap-3.5 overflow-x-auto pb-1 no-scrollbar">
       {people.map((p) => (
         <ContactTile key={p.userId} name={p.name}
           onClick={() => { setScannedRecipient({ userId: p.userId, name: p.name }); go('keypad'); }} />
@@ -151,7 +152,7 @@ function shareReceipt(f: { amountMinor: number; recipient: any; txId?: string } 
   showToast(t('copied'));
 }
 export function CardHome() {
-  const { lang, balance, activity, loading, error, refresh, go, setTab, userName, demo, openReceipt } = useApp();
+  const { lang, balance, activity, loading, error, refresh, go, setTab, userName, userImageUrl, demo, openReceipt } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -199,12 +200,17 @@ export function CardHome() {
       <div className="bal-card mx-4 mt-[calc(6px+env(safe-area-inset-top))] px-5 pb-6 pt-4">
         <div className="flex items-center justify-between">
           <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'}
-            className="flex items-center gap-2.5 active:scale-95 transition">
-            <Avatar name={userName} size={36} />
-            <span className="text-[14.5px] font-bold text-white/95">{userName}</span>
+            className="-m-1 flex min-h-[44px] min-w-0 items-center gap-2.5 rounded-full p-1 active:scale-95 transition">
+            <VerifiedAvatar name={userName} imageUrl={userImageUrl} verified={!!balance?.kyc?.verified} size={36} />
+            <span className="truncate text-[14.5px] font-bold text-white/95">{userName}</span>
+            {!!balance?.kyc?.verified && (
+              <span className="rounded-full bg-success/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-success">
+                {ar ? 'موثّق' : 'Verified'}
+              </span>
+            )}
           </button>
           <button onClick={() => { setTab('activity'); go('home'); }} aria-label={ar ? 'الإشعارات' : 'Notifications'}
-            className="relative grid h-9 w-9 place-items-center rounded-full bg-white/12 text-white active:scale-95 transition">
+            className="relative grid h-11 w-11 place-items-center rounded-full bg-white/12 text-white active:scale-95 transition">
             <Icon name="bell" className="h-[18px] w-[18px]" />
             {!!balance?.pendingMinor && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-danger" />}
           </button>
@@ -249,8 +255,23 @@ export function CardHome() {
         <ActionTile icon="down" label={t('request')} onClick={() => go('request')} tone="brand" />
         <ActionTile icon="send" label={t('payNow')} onClick={() => { setTab('pay'); go('home'); }} tone="neutral" />
       </div>
-      {/* ── KYC nudge ──────────────────────────────────────────────────────── */}
-      {balance?.kyc && !balance.kyc.verified && (
+      {/* ── Identity status: an achievement when verified, a nudge when not ─── */}
+      {balance?.kyc?.verified ? (
+        <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-success/25 bg-successsoft p-3.5">
+          <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-success text-white">
+            <Icon name="check" className="h-5 w-5" />
+          </span>
+          <span className="flex-1">
+            <span className="block text-[14px] font-bold text-success">{ar ? 'هويّتك موثّقة' : 'Identity verified'}</span>
+            <span className="mt-0.5 block text-[12px] text-ink2">
+              {ar ? 'يمكنك إرسال أكثر من 299 د.ل يومياً.' : 'You can send more than 299 LYD a day.'}
+            </span>
+          </span>
+          <button onClick={() => go('verify')} className="inline-flex min-h-[44px] items-center rounded-full bg-white px-3.5 text-[12px] font-bold text-ink2 active:bg-canvas">
+            {ar ? 'التفاصيل' : 'Details'}
+          </button>
+        </div>
+      ) : (
         <div onClick={() => go('verify')} role="button"
           className="mx-4 mt-3 flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-white p-3.5 shadow-[0_3px_10px_rgba(0,0,0,.04)] active:scale-[.99] transition">
           <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-brandtint text-brand"><Icon name="face" className="h-5 w-5" /></span>
@@ -265,12 +286,12 @@ export function CardHome() {
       <section className="mt-4 rounded-t-[28px] bg-white px-4 pb-32 pt-5">
         <div className="mb-3.5 flex items-center justify-between">
           <h2 className="text-[16px] font-extrabold text-ink">{ar ? 'إرسال الأموال' : 'Send money'}</h2>
-          <button onClick={() => go('recipient')} className="text-[12.5px] font-bold text-brand">{ar ? 'عرض الكل' : 'View all'}</button>
+          <button onClick={() => go('recipient')} className="inline-flex h-11 items-center rounded-full px-2.5 text-[12.5px] font-bold text-brand active:bg-brandtint">{ar ? 'عرض الكل' : 'View all'}</button>
         </div>
         <PeopleStrip limit={8} />
         <div className="mb-3 mt-6 flex items-center justify-between">
           <h2 className="text-[16px] font-extrabold text-ink">{t('activity')}</h2>
-          <button onClick={refresh} className="text-[12.5px] font-bold text-brand">{t('refresh')}</button>
+          <button onClick={refresh} className="inline-flex h-11 items-center rounded-full px-2.5 text-[12.5px] font-bold text-brand active:bg-brandtint">{t('refresh')}</button>
         </div>
         {loading && activity.length === 0 ? (
           <Skeleton rows={3} />
@@ -294,7 +315,7 @@ export function CardHome() {
               </section>
             ))}
             {activity.length > 6 && (
-              <button onClick={() => setShowAll((s) => !s)} className="mt-1 w-full rounded-full border border-line bg-white py-2.5 text-[13px] font-bold text-ink2">
+              <button onClick={() => setShowAll((s) => !s)} className="mt-1 flex h-11 w-full items-center justify-center rounded-full border border-line bg-white text-[13px] font-bold text-ink2">
                 {showAll ? (ar ? 'عرض أقل' : 'View less') : (ar ? 'عرض الكل' : 'View all')}
               </button>
             )}
@@ -501,7 +522,7 @@ export function KeypadHome() {
   // Dark money-flow screen: the amount is the only bright thing on it, so the
   // one decision this screen asks (how much) has nothing competing with it.
   return (
-    <div className="flex min-h-[88vh] flex-col bg-dark px-4 pb-32 text-white">
+    <div className="flex min-h-[88vh] flex-col bg-dark px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] text-white">
       {scannedRecipient && (
         <button onClick={() => setScannedRecipient(null)}
           className="mx-auto mt-1 flex max-w-[300px] items-center gap-2 rounded-full bg-white/12 px-3 py-1.5 text-[12px] font-bold text-white">
@@ -696,7 +717,7 @@ export function Recipient() {
               {/* A horizontal strip, not a vertical list: recents are about
                   recognising a face fast, and eight stacked rows buried that
                   under the directory below. */}
-              <div className="-mx-1 flex gap-3.5 overflow-x-auto px-1 pb-1 no-scrollbar">
+              <div className="flex w-full gap-3.5 overflow-x-auto pb-1 no-scrollbar">
                 {recent.map(({ u, at, direction }, i) => (
                   <ContactTile key={`r-${u.userId}`} name={u.name} onClick={() => payUser(u)}
                     sub={(direction === 'in'
@@ -749,7 +770,7 @@ export function Review() {
   // The confirm step, on the immersive blue gradient: this is the last moment
   // before money moves, so it gets the heaviest surface in the app.
   return (
-    <div className="grad-review flex min-h-[92vh] flex-col px-5 pb-10 pt-[calc(8px+env(safe-area-inset-top))] text-white">
+    <div className="grad-review flex min-h-[92vh] flex-col px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(8px+env(safe-area-inset-top))] text-white">
       <div className="mb-3">
         <button onClick={() => go('keypad')} aria-label="Back"
           className="grid h-9 w-9 place-items-center rounded-full text-white/90 active:bg-white/12 transition">
@@ -806,7 +827,7 @@ export function Confirm() {
   // Success state: dark, a halo, and nothing else. The only actions are the
   // receipt (primary) and going home.
   return (
-    <div className="flex min-h-[88vh] flex-col items-center justify-center bg-dark px-5 pb-10 text-center text-white">
+    <div className="flex min-h-[88vh] flex-col items-center justify-center bg-dark px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] text-center text-white">
       <div className="relative mb-6 grid h-[130px] w-[130px] place-items-center">
         <span className="sent-halo" />
         <span className="grid h-[78px] w-[78px] place-items-center rounded-full grad-blue text-white shadow-[0_0_0_12px_rgba(64,123,245,.18),0_12px_30px_rgba(45,98,236,.5)]">
@@ -989,20 +1010,43 @@ export function VerifyScreen() {
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState<{ id?: string; url?: string } | null>(null);
   const [note, setNote] = useState('');
+  const [waiting, setWaiting] = useState(false);
   const verified = !!balance?.kyc?.verified;
   const start = async () => {
     setBusy(true); setNote('');
     try {
       const s = await api.verificationSession({ vendorId: userId || 'miirra-user' });
       setSession({ id: s.id || s.sessionId || s.diditSessionId, url: s.url });
-      if (s.url) window.open(s.url, '_blank', 'noopener');
-      else setNote(ar ? 'لم تُرجع جلسة.' : 'No verification session returned.');
+      if (s.url) {
+        setWaiting(true);
+        window.open(s.url, '_blank', 'noopener');
+      } else setNote(ar ? 'لم تُرجع جلسة.' : 'No verification session returned.');
     } catch (e: any) {
       const raw = e?.message || '';
       const cfgErr = /workflow|didit|not configured|no_workflow|api key/i.test(raw);
       setNote(cfgErr ? (ar ? 'التحقق غير مفعّل بعد.' : 'Verification isn’t configured yet.') : raw);
     } finally { setBusy(false); }
   };
+
+  // The verification happens in the provider's own tab, and the result arrives
+  // as a webhook to the worker — this tab is never redirected back. Without
+  // polling, the app sat on this screen showing "not verified" until the user
+  // manually refreshed, which is exactly what happened. Poll while a session is
+  // outstanding, and also refresh the moment this tab regains focus.
+  useEffect(() => {
+    if (!waiting || verified) return;
+    let stopped = false;
+    const poll = async () => { if (!stopped) { try { await refresh(); } catch { /* retry next tick */ } } };
+    const id = window.setInterval(poll, 3000);
+    poll();
+    const onFocus = () => poll();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [waiting, verified, refresh]);
   return (
     <Screen title={ar ? 'التحقق من الهوية' : 'Verify identity'} back={() => go('home')}>
       <Card className="text-center">
@@ -1014,19 +1058,50 @@ export function VerifyScreen() {
       </Card>
       {!verified && (
         <>
-          <div className="mt-4"><Button onClick={start} disabled={busy}>{busy && <Spinner className="h-4 w-4" />} {ar ? 'تحقق الآن · دقيقتان' : 'Verify now · about 2 min'}</Button></div>
+          {waiting ? (
+            <Card className="mt-4">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-brandtint text-brand">
+                  <Spinner className="h-5 w-5" />
+                </span>
+                <span className="flex-1">
+                  <span className="block text-[14px] font-bold text-ink">{ar ? 'بانتظار نتيجة التحقق' : 'Waiting for verification'}</span>
+                  <span className="mt-0.5 block text-[12px] text-ink2">
+                    {ar
+                      ? 'أكملت الخطوة في التبويب الآخر؟ نحدّث هنا تلقائياً — لا حاجة لإعادة التحميل.'
+                      : 'Finish the step in the other tab. This screen updates by itself — no refresh needed.'}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-3 flex gap-2">
+                <Button variant="secondary" onClick={async () => { await refresh(); showToast(t('refresh')); }}>{ar ? 'تحديث الآن' : 'Check now'}</Button>
+                <Button variant="ghost" onClick={() => setWaiting(false)}>{ar ? 'إلغاء' : 'Cancel'}</Button>
+              </div>
+            </Card>
+          ) : (
+            <div className="mt-4"><Button onClick={start} disabled={busy}>{busy && <Spinner className="h-4 w-4" />} {ar ? 'تحقق الآن · دقيقتان' : 'Verify now · about 2 min'}</Button></div>
+          )}
           {session?.id && (
             <Card className="mt-3">
               <div className="text-[12px] font-semibold text-ink2">{ar ? 'جلسة التحقق' : 'Verification session'}</div>
               <div className="mt-1 truncate font-mono text-[14px] text-ink" dir="ltr">{session.id}</div>
               {session.url && <a href={session.url} target="_blank" className="mt-2 inline-block text-[13px] font-bold text-brand underline">{ar ? 'فتح رابط التحقق' : 'Open verification link'}</a>}
-              <div className="mt-3"><Button variant="secondary" onClick={async () => { await refresh(); showToast(t('refresh')); }}>{ar ? 'تحديث الحالة' : 'Refresh status'}</Button></div>
             </Card>
           )}
           {note && <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-[13px] font-medium text-amber-700">{note}</div>}
         </>
       )}
-      {verified && <div className="mt-5"><Button onClick={() => go('home')}>{t('done')}</Button></div>}
+      {verified && (
+        <div className="mt-5 space-y-3">
+          <div className="flex items-center justify-center gap-2 rounded-2xl bg-successsoft px-4 py-3">
+            <Icon name="check" className="h-5 w-5 text-success" />
+            <span className="text-[14px] font-bold text-success">
+              {ar ? 'هويّتك موثّقة — شكراً لك!' : 'Identity verified — thank you!'}
+            </span>
+          </div>
+          <Button onClick={() => go('home')}>{t('done')}</Button>
+        </div>
+      )}
     </Screen>
   );
 }
@@ -1040,14 +1115,17 @@ export function AccountScreen() {
         <button onClick={() => go('home')} className="grid h-10 w-10 place-items-center rounded-full border border-line bg-white"><Icon name="back" className="h-5 w-5" /></button>
         <h2 className="text-lg font-bold text-ink">{ar ? 'الحساب' : 'Account'}</h2>
       </div>
-      <UserProfile routing="hash" />
+      {/* Clerk's own profile editor only exists inside a ClerkProvider. Rendering it
+          unconditionally crashed the whole Account screen in a build with no
+          Clerk key, which also took the Miirra account panel down with it. */}
+      {clerkConfigured() && <UserProfile routing="hash" />}
       <div className="mt-4"><ManageCard embedded /></div>
     </div>
   );
 }
 // ── 17. Miirra panel (plans / language / sign out) ───────────────────────────────
 export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
-  const { lang, setLang, go, cardTier, setCardTier, userName, signOut, userId } = useApp();
+  const { lang, setLang, go, cardTier, setCardTier, userName, userImageUrl, balance, signOut, userId } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [showMax, setShowMax] = useState(false);
@@ -1056,10 +1134,19 @@ export function ManageCard({ embedded = false }: { embedded?: boolean } = {}) {
       <Card className="mb-3">
         <div className="text-[12px] font-semibold text-ink2">{ar ? 'الحساب' : 'Account'}</div>
         <div className="mt-0.5 flex items-center gap-3">
-          <Avatar name={userName} size={44} />
+          <VerifiedAvatar name={userName} imageUrl={userImageUrl} verified={!!balance?.kyc?.verified} size={44} />
           <div className="min-w-0">
             <div className="truncate text-[16px] font-bold text-ink">{userName}</div>
             {userId && <div className="truncate text-[12px] text-ink2" dir="ltr">{userId}</div>}
+            {balance?.kyc?.verified ? (
+              <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-successsoft px-2 py-0.5 text-[10px] font-bold text-success">
+                <Icon name="check" className="h-3 w-3" /> {ar ? 'موثّق' : 'Verified'}
+              </div>
+            ) : (
+              <button onClick={() => go('verify')} className="mt-1 inline-flex items-center gap-1 rounded-full bg-brandtint px-2 py-0.5 text-[10px] font-bold text-brand">
+                {ar ? 'تحقّق من هويتك' : 'Verify identity'}
+              </button>
+            )}
           </div>
         </div>
       </Card>
@@ -1111,10 +1198,16 @@ function TierCard({ tier, active, onClick, lang }: { tier: CardTier; active: boo
 // ── helpers ──────────────────────────────────────────────────────────────────────
 export function Screen({ title, back, children }: { title: string; back: () => void; children: React.ReactNode }) {
   return (
-    <div className="px-1 pb-28">
-      <div className="mb-4 flex items-center gap-2">
-        <button onClick={back} className="grid h-10 w-10 place-items-center rounded-full border border-line bg-white"><Icon name="back" className="h-5 w-5" /></button>
-        <h2 className="text-lg font-bold text-ink">{title}</h2>
+    // Every reading surface gets the light canvas explicitly. Without it the
+    // screen falls through to the dark money-flow body and the title renders
+    // dark-on-dark (seen on the Verify screen).
+    <div className="min-h-full bg-canvas px-4 pb-32 pt-[calc(8px+env(safe-area-inset-top))]">
+      <div className="mb-4 flex items-center gap-2.5">
+        <button onClick={back} aria-label="Back"
+          className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full border border-line bg-white text-ink active:scale-95 transition">
+          <Icon name="chevron" className="h-5 w-5 rotate-180" />
+        </button>
+        <h2 className="truncate text-[19px] font-extrabold tracking-tight text-ink">{title}</h2>
       </div>
       {children}
     </div>

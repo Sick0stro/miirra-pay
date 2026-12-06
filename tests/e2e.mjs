@@ -42,6 +42,22 @@ function ok(name, cond, detail) {
   }
 }
 
+/**
+ * Step-up proof for a payment at/above the PIN threshold. The suite runs the
+ * same route a real client does: verify a PIN bound to THIS payment, then send
+ * the returned token with the transfer. (Section 10 proves the gate refuses a
+ * payment that skips it.)
+ */
+async function stepUp(amountMinor, receiverUserId, idempotencyKey) {
+  const r = await fetch(`${API}/api/wallets/pin/verify`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-dev-user': DEV_USER },
+    body: JSON.stringify({ pin: '12345', amountMinor, receiverUserId, idempotencyKey }),
+  });
+  const d = await r.json().catch(() => ({}));
+  return d.stepUpToken;
+}
+
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${API}${path}`, {
     method,
@@ -94,6 +110,11 @@ async function main() {
   // real Approved Didit webhook writes (POST /api/dev/kyc/approve, dev-only).
   const kycApprove = await call('POST', '/api/dev/kyc/approve', { userId: DEV_USER });
   ok('dev user is KYC-verified', kycApprove.status === 201, `got ${kycApprove.status}: ${JSON.stringify(kycApprove.data)}`);
+  // Enrol a PIN so the step-up gate can be exercised the way a real client
+  // does (verify → token → transfer), rather than via a dev bypass.
+  const pinReset = await call('POST', '/api/wallets/pin/reset', {});
+  const pinSet = await call('POST', '/api/wallets/pin', { pin: '12345' });
+  ok('dev user has a PIN', pinSet.status === 201, `got ${pinSet.status}: ${JSON.stringify(pinSet.data)} (reset ${pinReset.status})`);
   const kyc = await call('GET', '/api/wallets/kyc');
   ok('kyc endpoint reports verified', kyc.data?.verified === true, JSON.stringify(kyc.data));
 
@@ -245,12 +266,15 @@ async function main() {
   // suite has no Didit approval for `e2e-user`, so it would otherwise be capped
   // at the SDD tier. Production derives the tier server-side from the user's KYC
   // record and ignores this field entirely (see src/routes/wallets.ts).
+  const walletTxKey = `wallet-${RUN}`;
   const walletTx = await call('POST', '/api/wallets/transfer', {
-    idempotencyKey: `wallet-${RUN}`,
+    idempotencyKey: walletTxKey,
     receiver: { userId: recvUser, name: 'Receiver' },
-    amountMinor: 50000, // 500 LYD — below threshold
+    amountMinor: 50000, // 500 LYD — above the PIN step-up threshold
     feeMinor: 1000,
     tier: 'EDD',
+    // The PIN gate: ≥100 LYD needs proof bound to this payment.
+    stepUpToken: await stepUp(50000, recvUser, walletTxKey),
   });
   ok('wallet transfer 201', walletTx.status === 201, `got ${walletTx.status}: ${JSON.stringify(walletTx.data)}`);
   ok('wallet transfer completed', walletTx.data?.status === 'completed' && walletTx.data?.ledgerPhase === 'posted', JSON.stringify(walletTx.data));
@@ -271,7 +295,7 @@ async function main() {
   ok('self-transfer rejected', walletSelf.status === 400, JSON.stringify(walletSelf.data));
   // Duplicate idempotency → replayed.
   const walletDup = await call('POST', '/api/wallets/transfer', {
-    idempotencyKey: `wallet-${RUN}`,
+    idempotencyKey: walletTxKey,
     receiver: { userId: recvUser },
     amountMinor: 50000,
     feeMinor: 1000,

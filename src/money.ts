@@ -34,6 +34,22 @@ export const LYD_CURRENCY = 'lyd';
  */
 export const FACE_VERIFY_THRESHOLD_MINOR = 1000 * MINOR_UNITS_PER_MAJOR; // 100000
 
+/**
+ * PIN step-up threshold. Transfers AT/ABOVE this many minor units require a
+ * PIN (or Face ID) proof bound to that payment. 100 LYD = 10_000 minor units.
+ *
+ * It sits below the face threshold on purpose: a small payment should still ask
+ * "is this you?", because a stolen unlocked phone is the common real-world
+ * attack and the PIN is the cheapest control that stops it. Above the face
+ * threshold the biometric already proves device possession, so a PIN is not
+ * additionally demanded.
+ */
+export const STEP_UP_THRESHOLD_MINOR = 100 * MINOR_UNITS_PER_MAJOR; // 10000
+
+/** True when a payment needs a PIN/face step-up proof. */
+export const needsStepUp = (amountMinor: bigint | number): boolean =>
+  BigInt(amountMinor) >= BigInt(STEP_UP_THRESHOLD_MINOR);
+
 /** Configurable rail + daily caps (minor units). Overridable via env. */
 export type RailLimits = {
   /** Max single transfer, minor units. */

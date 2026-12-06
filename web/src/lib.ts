@@ -7,6 +7,8 @@ export type CardTier = 'standard' | 'plus' | 'max';
 // ── money ──────────────────────────────────────────────────────────────────
 export const MINOR_PER_LYD = 100;
 export const FACE_VERIFY_LYD = 1000; // > this → native biometric
+/** At/above this a PIN (or Face ID) step-up proof is required (100 LYD). */
+export const PIN_STEP_UP_LYD = 100;
 
 export function toMinor(lyd: number): number {
   return Math.round(lyd * MINOR_PER_LYD);
@@ -111,7 +113,25 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
-  me: () => req<{ id: string; name: string | null; email: string | null; accountType?: string }>('GET', '/v1/me'),
+  me: () => req<{
+    id: string;
+    name: string | null;
+    email: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    /** Clerk profile photo, when the user has one. */
+    imageUrl?: string | null;
+    phone?: string | null;
+    phones?: Array<{ number: string; verified: boolean; primary: boolean }>;
+    username?: string | null;
+    emails?: Array<{ address: string; verified: boolean; primary: boolean }>;
+    externals?: Array<{ provider: string; identification: string | null; email: string | null }>;
+    hasPassword?: boolean;
+    hasTwoFactor?: boolean;
+    createdAt?: number | null;
+    accountType?: string;
+    orgId?: string | null;
+  }>('GET', '/v1/me'),
   profile: (p: { accountType: 'individual' | 'organization'; orgId?: string }) =>
     req<{ ok: boolean; accountType: string }>('POST', '/api/wallets/profile', p),
   health: () => req<{ ok: boolean; demo?: boolean }>('GET', '/health'),
@@ -119,13 +139,32 @@ export const api = {
   activity: (limit = 50) => req<{ activity: Activity[] }>('GET', `/api/wallets/activity?limit=${limit}`),
   rails: () => req<{ rails: Rail[] }>('GET', '/api/topups/rails'),
   kyc: () => req<{ verified: boolean; tier: string; level: string }>('GET', '/api/wallets/kyc'),
+  /** PIN enrolment state (set/locked/attempts). */
+  pin: () =>
+    req<{ set: boolean; locked: boolean; lockedUntil: number | null; failedAttempts: number; length: number }>('GET', '/api/wallets/pin'),
+  pinSet: (p: { pin: string; currentPin?: string }) =>
+    req<{ ok: boolean; set: boolean }>('POST', '/api/wallets/pin', p),
+  /**
+   * Verify a PIN for ONE payment and get a step-up token. The token is bound to
+   * the recipient + amount + idempotency key, so it cannot authorise anything
+   * else — the server enforces that.
+   */
+  pinVerify: (p: { pin: string; amountMinor: number; receiverUserId: string; idempotencyKey: string }) =>
+    req<{ stepUpToken: string; expiresInMs: number }>('POST', '/api/wallets/pin/verify', p),
   /** Directory lookup. An empty/omitted `q` browses the cohort (All contacts). */
   users: (q?: string | null) =>
     req<{ users: Array<{ userId: string; name: string; username?: string | null; phone?: string | null; email?: string | null; imageUrl?: string | null }>; configured: boolean }>(
       'GET', `/api/wallets/users?q=${encodeURIComponent(q ?? '')}`),
   verificationSession: (p: { vendorId?: string; branchId?: string }) =>
     req<{ id?: string; sessionId?: string; diditSessionId?: string; url?: string; status?: string }>('POST', '/api/verifications/didit/session', p),
-  transfer: (p: { idempotencyKey: string; receiver: { userId?: string; raw?: string }; amountMinor: number; note?: string }) =>
+  transfer: (p: {
+    idempotencyKey: string;
+    receiver: { userId?: string; raw?: string };
+    amountMinor: number;
+    note?: string;
+    /** One-payment step-up proof from the PIN screen (server-validated). */
+    stepUpToken?: string;
+  }) =>
     req<{ id: string; status: string; amountMinor: number }>('POST', '/api/wallets/transfer', { tier: 'EDD', diditSessionId: 'dev-biometric-approved', ...p }),
   topup: (p: { idempotencyKey: string; amountMinor: number; rail: string }) =>
     req<{ id: string; depositReference?: string }>('POST', '/api/topups/initiate', { tier: 'EDD', ...p }),

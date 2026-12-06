@@ -22,6 +22,8 @@ import { appendAudit } from '../audit';
 import { checkP2pTransfer, type KycTier } from '../risk-policy';
 import { maybeDemoFund } from '../demo';
 import { requireKycForOutflow, kycStatus } from '../kyc';
+import { STEP_UP_THRESHOLD_MINOR, needsStepUp } from '../money';
+import { stepUpError, verifyStepUpToken } from '../pin';
 import { uuid } from '../ids';
 import { parse } from '../validate';
 
@@ -86,6 +88,13 @@ const TransferSchema = z.object({
   note: z.string().optional(),
   /** Present when the client completed a Didit face check for this amount. */
   diditSessionId: z.string().optional(),
+  /**
+   * Step-up proof from `POST /api/wallets/pin/verify` — a short-lived token
+   * bound to THIS payment (recipient + amount + idempotency key). Required
+   * at/above the step-up threshold; never the PIN itself, so it cannot be
+   * replayed onto a different payment.
+   */
+  stepUpToken: z.string().optional(),
   /**
    * The sender's KYC tier (drives the risk caps). DEV-ONLY override: honored
    * solely when AUTH_DEV_MODE=1 so local + E2E suites can drive a tier without
@@ -633,6 +642,10 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
   // in for a real biometric so the local demo can settle >1,000 LYD. Production
   // (no AUTH_DEV_MODE) always requires a real approved Didit session.
   const devBiometric = c.env.AUTH_DEV_MODE === '1' && body.diditSessionId === 'dev-biometric-approved';
+  // A biometric was actually presented and accepted for THIS payment, which is
+  // what lets the PIN gate stand down below. (Not merely "this amount is below
+  // the face threshold" — that would silently disable the PIN entirely.)
+  const biometricAccepted = needsFaceVerification(body.amountMinor) && (devBiometric || !!body.diditSessionId);
   if (needsFaceVerification(body.amountMinor) && !devBiometric) {
     if (!body.diditSessionId) {
       throw badRequest(`Transfers above ${formatLyd(1000 * 100)} require face verification`, 'face_verification_required');
@@ -646,6 +659,32 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
     `);
     if (vRows.rows.length === 0) {
       throw forbidden('Face verification not approved for this amount');
+    }
+  }
+
+  // ── Step-up gate (PIN) ──────────────────────────────────────────────────
+  // At/above the step-up threshold the payment needs proof the device holder
+  // authorised THIS payment. Above the face threshold the biometric already
+  // proves that, so a PIN is not additionally demanded — one strong factor is
+  // enough, and demanding two on every large payment is friction without
+  // security. Below the face threshold a PIN (or Face ID, which the client
+  // settles through the same PIN route) is required.
+  //
+  // The proof is a step-up token bound to the recipient, amount and
+  // idempotency key — never the PIN itself, so it cannot be replayed onto a
+  // different payment. See src/pin.ts.
+  if (needsStepUp(body.amountMinor) && !biometricAccepted) {
+    const devStepUp = c.env.AUTH_DEV_MODE === '1' && body.stepUpToken === 'dev-step-up-approved';
+    if (!devStepUp) {
+      const check = await verifyStepUpToken(c.env, body.stepUpToken, {
+        userId: user.id,
+        amountMinor: body.amountMinor,
+        receiverUserId: receiverUserId ?? '',
+        // The token is bound to the CALLER's idempotency key, not the internal
+        // `wallet:`-prefixed form — the client can only ever know the former.
+        idempotencyKey: body.idempotencyKey,
+      });
+      if (!check.ok) throw stepUpError(check.reason);
     }
   }
 
