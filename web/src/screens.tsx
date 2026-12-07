@@ -212,11 +212,6 @@ export function CardHome() {
               </span>
             )}
           </button>
-          <button onClick={() => { setTab('activity'); go('home'); }} aria-label={ar ? 'الإشعارات' : 'Notifications'}
-            className="relative grid h-11 w-11 place-items-center rounded-full bg-white/12 text-white active:scale-95 transition">
-            <Icon name="bell" className="h-[18px] w-[18px]" />
-            {!!balance?.pendingMinor && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-danger" />}
-          </button>
         </div>
         <div className="pt-4 text-center">
           <div className="text-[13px] font-medium text-white/70">{t('available')}</div>
@@ -281,7 +276,7 @@ export function CardHome() {
         </div>
       )}
       {/* ── Light sheet: people then money ─────────────────────────────────── */}
-      <section className="mt-4 rounded-t-[24px] bg-white px-4 pb-[104px] pt-5">
+      <section className="mt-4 rounded-t-[24px] bg-white px-4 pb-[120px] pt-5">
         <div className="mb-3.5 flex items-center justify-between">
           <h2 className="text-[16px] font-extrabold text-ink">{ar ? 'إرسال الأموال' : 'Send money'}</h2>
           <button onClick={() => go('recipient')} className="inline-flex h-11 items-center rounded-full px-2.5 text-[12.5px] font-bold text-brand active:bg-brandtint">{ar ? 'عرض الكل' : 'View all'}</button>
@@ -520,7 +515,7 @@ export function KeypadHome() {
   // Dark money-flow screen: the amount is the only bright thing on it, so the
   // one decision this screen asks (how much) has nothing competing with it.
   return (
-    <div className="flex min-h-[88vh] flex-col bg-dark px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] text-white">
+    <div className="flex min-h-dvh flex-col bg-dark px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] text-white">
       {scannedRecipient && (
         <div className="mx-auto mt-2 w-full max-w-[340px] rounded-3xl border border-white/12 bg-white/8 p-4">
           <div className="flex items-center gap-3">
@@ -546,16 +541,16 @@ export function KeypadHome() {
         </div>
       )}
       {/* Balance sits under the amount, not above it. */}
-      <div className="mx-auto mt-6 rounded-full bg-white/10 px-3 py-1.5 text-[12px] font-bold text-white/80">
+      <div className="mx-auto mt-5 rounded-full bg-white/10 px-3 py-1.5 text-[12px] font-bold text-white/80">
         <span className="money">{fmtMinor(balance?.availableMinor ?? 0)}</span> <span className="opacity-60">LYD</span> · {t('available')}
       </div>
-      <div className="my-6 text-center">
-        <div className="money text-[58px] font-extrabold leading-none tracking-tight text-white">
+      <div className="my-7 text-center">
+        <div className="money text-[52px] font-extrabold leading-none tracking-tight text-white sm:text-[58px]">
           {entry ? fmt(amount) : '0.00'}
           <span className="ms-2 align-top text-[22px] font-bold text-ondark3">LYD</span>
         </div>
       </div>
-      <div className="mx-auto grid w-full max-w-[330px] grid-cols-3 gap-x-4 gap-y-2">
+      <div className="mx-auto grid w-full max-w-[330px] grid-cols-3 gap-x-4 gap-y-1.5">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => (
           <button key={k} aria-label={k === 'del' ? 'Delete' : k}
             onClick={() => {
@@ -563,12 +558,16 @@ export function KeypadHome() {
               if (k === '.') return setEntry((e) => (e.includes('.') ? e : (e || '0') + '.'));
               setEntry((e) => (e.length < 9 ? e + k : e));
             }} className="b-key">
-            {k === 'del' ? <Icon name="del" className="w-6 h-6" /> : k}
+            {k === 'del'
+              ? <><Icon name="del" className="w-6 h-6" /><span className="sr-only">Backspace</span></>
+              : k}
           </button>
         ))}
       </div>
-      {/* 24pt above the action row, 10pt between buttons. */}
-      <div className="mx-auto mt-6 grid w-full max-w-[330px] grid-cols-3 gap-2.5">
+      {/* The action row is pushed to the bottom of the flow, so the keypad
+          keeps the middle of the screen and the whole layout reads evenly
+          instead of leaving a dead band above the dock. */}
+      <div className="mx-auto mt-auto grid w-full max-w-[330px] grid-cols-3 gap-2.5 pt-6">
         <button onClick={() => go('request')} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl bg-white/8 text-[12px] font-bold text-ondark2 active:scale-95 transition">
           <Icon name="down" className="h-5 w-5" />{ar ? 'اطلب' : 'Request'}
         </button>

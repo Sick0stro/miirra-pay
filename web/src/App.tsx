@@ -56,7 +56,7 @@ function Shell() {
   // Keeps the Clerk bearer token fresh for the WHOLE session (the auth gate
   // unmounts, so the old interval there died after ~60s -> "Invalid session").
   useSessionKeeper();
-  const { lang, tab, setTab, route, go, demo } = useApp();
+  const { lang, tab, setTab, route, go } = useApp();
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -92,13 +92,6 @@ function Shell() {
   const showBar = route === 'home';
   return (
     <div className="mx-auto min-h-full w-full max-w-[460px] px-4 sm:max-w-[560px] sm:px-6 lg:max-w-[720px] xl:max-w-[860px]">
-      {demo && (
-        <div className="flex justify-center pt-[calc(8px+env(safe-area-inset-top))]">
-          <span className="rounded-full bg-brand px-3 py-1 text-[10px] font-bold tracking-widest text-white">
-            DEMO · 100 LYD PRE-FUNDED
-          </span>
-        </div>
-      )}
       <div key={route + tab} className="fade-in">{screen}</div>
       {showBar && <TabBar tab={tab} setTab={(t) => { setTab(t); go('home'); }} lang={lang} onPay={() => { setTab('pay'); go('home'); }} />}
     </div>

@@ -17,6 +17,10 @@ export function Icon({ name, className = 'w-6 h-6' }: { name: string; className?
     torch: <path d="M12 2v6M8 8h8l-1 5H9zM10 13v7h4v-7" />,
     back: <path d="M15 5l-7 7 7 7" />,
     close: <path d="M6 6l12 12M18 6 6 18" />,
+    del: <><path d="M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5-6 5-6z" /><path d="M12 9.5l5 5M17 9.5l-5 5" /></>,
+    download: <><path d="M12 3v12M8 11l4 4 4-4" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></>,
+    bank: <><path d="M3 9l9-6 9 6" /><path d="M5 9v9M9.5 9v9M14.5 9v9M19 9v9" /><path d="M3 20h18" /></>,
+    bell: <><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
     check: <path d="M4 12l5 5L20 6" />,
     face: <><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" /><path d="M9 10h.01M15 10h.01M9 15c1.5 1 4.5 1 6 0" /></>,
     lock: <><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V8a4 4 0 0 1 8 0v2" /></>,
@@ -335,7 +339,7 @@ export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: 
   const t = (k: string) => (lang === 'ar' ? ({ card: 'البطاقة', pay: 'ادفع', activity: 'النشاط' } as any)[k] : ({ card: 'Card', pay: 'Pay', activity: 'Activity' } as any)[k]);
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[460px] items-center justify-center px-4 pb-[calc(18px+env(safe-area-inset-bottom))] pt-3"
-      style={{ background: 'linear-gradient(to top, #FFFFFF 62%, rgba(255,255,255,0))' }}>
+      style={{ background: 'linear-gradient(to top, #F5F6F8 62%, rgba(245,246,248,0))' }}>
       <div className="home-dock">
         <DockBtn active={tab === 'card'} onClick={() => setTab('card')} icon="card" label={t('card')} />
         <button onClick={onPay} aria-label={t('pay')}
