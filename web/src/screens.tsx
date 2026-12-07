@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UserProfile } from '@clerk/react';
 import { useApp } from './store';
 import { clerkConfigured } from './clerk';
+import { getToken } from './lib';
 import { normalizeQuery } from './identity';
 import { buildReceiptPdf, downloadBlob } from './pdf';
 import { api, fmt, fmtMinor, makeT, newIdem, toMinor, FACE_VERIFY_LYD, type Activity, type CardTier } from './lib';
@@ -1104,7 +1105,10 @@ export function AccountScreen() {
       {/* Clerk's own profile editor only exists inside a ClerkProvider. Rendering it
           unconditionally crashed the whole Account screen in a build with no
           Clerk key, which also took the Miirra account panel down with it. */}
-      {clerkConfigured() && <UserProfile routing="hash" />}
+      {/* Clerk's own profile editor renders only inside a real Clerk
+          session. A Clerk-configured build can still be driven by the dev
+          gate (no token), and <UserProfile/> throws for that case. */}
+      {clerkConfigured() && !!getToken() && <UserProfile routing="hash" />}
       <div className="mt-4"><ManageCard embedded /></div>
     </div>
   );
