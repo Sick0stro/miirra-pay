@@ -111,7 +111,7 @@ lives in Miirra Pay.
 - [ ] Libyan Data Center Hosting Contract + Security/Pen Test Attestation (Art. 10(1), 21(4))
 - [ ] Migrate Neon region from `eu-central-1` (Frankfurt) to an onshore Libya region (Art. 10(1))
 
-<!-- BINDINGS:AUTO (updated 2026-12-07T18:39:10.984Z) — do not edit by hand -->
+<!-- BINDINGS:AUTO (updated 2026-12-08T03:03:47.984Z) — do not edit by hand -->
 ### Checklist Traceability (auto-generated)
 
 | ID | Item | Status | Evidence |

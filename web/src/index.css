@@ -59,7 +59,10 @@ body {
   margin: 0;
   font-family: var(--font-sans);
   color: var(--color-ink);
-  background: #050507;
+  /* Reading surface. Dark money-flow screens own their own full-height fill
+     (bg-dark + min-h-dvh), so the body must not paint near-black behind
+     them — that was the black edge leak on Home and Activity. */
+  background: #F5F6F8;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
 }
@@ -120,8 +123,9 @@ input, select, button, textarea { font-family: var(--font-sans); }
 .curr-pill button.on{ background:#FFFFFF; color:#14151A; box-shadow:0 2px 6px rgba(0,0,0,.2); }
 
 /* Borderless amount keypad (dark money-flow screens). */
-/* 56pt keypad target (Apple HIG comfortable minimum). */
-.b-key{ height:56px; border:none; background:transparent; color:#fff; font-size:26px; font-weight:500;
+/* Keypad target. `height:100%` lets a key stretch to fill its grid row (the
+   keypad is flex-1 so keys scale with the screen), with a 56pt floor. */
+.b-key{ width:100%; height:100%; min-height:56px; border:none; background:transparent; color:#fff; font-size:clamp(22px,7vw,30px); font-weight:500;
   display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:14px;
   transition:background .12s, transform .1s; }
 .b-key:active{ background:rgba(255,255,255,.08); transform:scale(.94); }

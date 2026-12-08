@@ -338,8 +338,9 @@ export function TopBar({ title, right }: { title?: string; right?: React.ReactNo
 export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: any) => void; lang: Lang; onPay: () => void }) {
   const t = (k: string) => (lang === 'ar' ? ({ card: 'البطاقة', pay: 'ادفع', activity: 'النشاط' } as any)[k] : ({ card: 'Card', pay: 'Pay', activity: 'Activity' } as any)[k]);
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[460px] items-center justify-center px-4 pb-[calc(18px+env(safe-area-inset-bottom))] pt-3"
-      style={{ background: 'linear-gradient(to top, #F5F6F8 62%, rgba(245,246,248,0))' }}>
+    // No background mask: the dock is a floating pill, so it floats. A fade
+    // mask painted a light band across the bottom of every screen.
+    <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[460px] items-center justify-center px-4 pb-[calc(18px+env(safe-area-inset-bottom))] pt-3">
       <div className="home-dock">
         <DockBtn active={tab === 'card'} onClick={() => setTab('card')} icon="card" label={t('card')} />
         <button onClick={onPay} aria-label={t('pay')}

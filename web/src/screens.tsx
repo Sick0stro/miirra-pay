@@ -550,24 +550,23 @@ export function KeypadHome() {
           <span className="ms-2 align-top text-[22px] font-bold text-ondark3">LYD</span>
         </div>
       </div>
-      <div className="mx-auto grid w-full max-w-[330px] grid-cols-3 gap-x-4 gap-y-1.5">
+      {/* The keypad takes all the space that is left, so keys grow with the
+          screen and its bottom edge meets the action row with no dead band. */}
+      <div className="mx-auto grid w-full max-w-[330px] flex-1 grid-cols-3 grid-rows-4 gap-x-4 gap-y-1.5">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => (
           <button key={k} aria-label={k === 'del' ? 'Delete' : k}
             onClick={() => {
               if (k === 'del') return setEntry((e) => e.slice(0, -1));
               if (k === '.') return setEntry((e) => (e.includes('.') ? e : (e || '0') + '.'));
               setEntry((e) => (e.length < 9 ? e + k : e));
-            }} className="b-key">
+            }} className="b-key h-full w-full">
             {k === 'del'
-              ? <><Icon name="del" className="w-6 h-6" /><span className="sr-only">Backspace</span></>
+              ? <><Icon name="del" className="w-7 h-7" /><span className="sr-only">Backspace</span></>
               : k}
           </button>
         ))}
       </div>
-      {/* The action row is pushed to the bottom of the flow, so the keypad
-          keeps the middle of the screen and the whole layout reads evenly
-          instead of leaving a dead band above the dock. */}
-      <div className="mx-auto mt-auto grid w-full max-w-[330px] grid-cols-3 gap-2.5 pt-6">
+      <div className="mx-auto mt-3 grid w-full max-w-[330px] grid-cols-3 gap-2.5">
         <button onClick={() => go('request')} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl bg-white/8 text-[12px] font-bold text-ondark2 active:scale-95 transition">
           <Icon name="down" className="h-5 w-5" />{ar ? 'اطلب' : 'Request'}
         </button>
