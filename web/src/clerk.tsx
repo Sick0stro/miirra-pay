@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { SignIn, SignUp, useAuth } from '@clerk/react';
+import React, { useEffect } from 'react';
+import { SignIn, useAuth } from '@clerk/react';
 import { api } from './lib';
 import { useApp } from './store';
 
@@ -12,8 +12,11 @@ export function clerkConfigured(): boolean {
  * Miirra Pay is CONSUMER-ONLY. Organization / business sign-up is deliberately
  * absent — it is a separate "Miirra Business" upgrade, never a sign-up path
  * here. `wallet_profiles.org_id` still exists in the schema for that upgrade.
+ * Note the auth screen no longer carries our own brand block, welcome
+ * headings, language pill or "New to Miirra? Create an account" link: Clerk's
+ * own components render all of that (its card, headings, OTP steps and its
+ * "Don't have an account? Sign up" footer), so our copy only duplicated it.
  */
-type View = 'signin' | 'signup';
 
 // Premium Miirra-purple Clerk theme.
 const appearance = {
@@ -46,11 +49,11 @@ export function ClerkGate() {
 
 function ClerkInner() {
   const { isSignedIn, getToken } = useAuth();
-  const { signIn, lang, setLang } = useApp();
+  const { signIn, lang } = useApp();
   const ar = lang === 'ar';
-  const [view, setView] = useState<View>('signin'); // SIGN IN is the default
 
-  // Apply language + direction on the auth screen (the app shell isn't mounted yet).
+  // Keep the document language/direction in step with the app on the auth
+  // screen (the app shell isn't mounted yet, so nothing else sets it).
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = ar ? 'rtl' : 'ltr';
@@ -79,48 +82,21 @@ function ClerkInner() {
 
   if (isSignedIn) return <div className="auth-screen"><div className="h-10 w-10 spin rounded-full border-2 border-white/30 border-t-white" /></div>;
 
+  // Clerk owns the auth UI end to end: its own card, headings, OTP steps and its
+  // own "Don't have an account? Sign up" footer. We supply only the branded
+  // backdrop and the theme, so nothing is duplicated on screen.
+  //
+  // Only <SignIn> is mounted. Clerk's "Sign up" footer link is its own
+  // cross-origin handshake to the Clerk-hosted sign-up page (verified: it lands
+  // on shining-cougar-2393.accounts.dev/sign-up with Clerk's full sign-up UI) —
+  // so mounting our own <SignUp> as well painted a second card stacked under it
+  // for no gain. Note this handshake is only a handshake because pay.miirra.com
+  // is not yet a Clerk satellite domain; once it is, Clerk renders the same
+  // sign-up in-app with no redirect.
   return (
     <div className="auth-screen">
       <div className="auth-inner">
-        <div className="mb-4 flex justify-end">
-          <button onClick={() => setLang(ar ? 'en' : 'ar')} className="rounded-full border border-white/30 bg-white/10 px-3 py-1.5 text-[12px] font-semibold backdrop-blur">
-            {ar ? 'English' : 'العربية'}
-          </button>
-        </div>
-        {/* Brand */}
-        <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <div className="grid h-14 w-14 place-items-center rounded-2xl border border-white/30 bg-white/15 text-2xl font-black backdrop-blur">M</div>
-          <div className="text-lg font-extrabold tracking-tight">Miirra Pay</div>
-        </div>
-
-        {view === 'signin' && (
-          <>
-            <div className="mb-5 text-center">
-              <h1 className="text-[26px] font-extrabold leading-tight">{ar ? 'مرحباً بعودتك' : 'Welcome back'}</h1>
-              <p className="mt-1 text-[14px] text-white/70">{ar ? 'سجّل الدخول إلى حساب Miirra Pay' : 'Sign in to your Miirra Pay account'}</p>
-            </div>
-            <SignIn routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
-            <div className="mt-6 text-center text-[13px] text-white/70">
-              {ar ? 'مستخدم جديد في ميرا؟' : 'New to Miirra?'}{' '}
-              <button onClick={() => setView('signup')} className="font-bold text-white underline">{ar ? 'إنشاء حساب' : 'Create an account'}</button>
-            </div>
-          </>
-        )}
-
-        {view === 'signup' && (
-          <>
-            <button onClick={() => setView('signin')} className="mb-4 text-[13px] font-semibold text-white/70">‹ {ar ? 'رجوع' : 'Back'}</button>
-            <div className="mb-5 text-center">
-              <h1 className="text-[24px] font-extrabold leading-tight">{ar ? 'أنشئ حسابك' : 'Create your Miirra Pay account'}</h1>
-              <p className="mt-1 text-[14px] text-white/70">{ar ? 'محفظة يومية ومدفوعات بكل بساطة' : 'An everyday wallet & payments account'}</p>
-            </div>
-            <div className="mb-3 flex items-center justify-center">
-              <span className="rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold">{ar ? 'حساب شخصي' : 'Personal account'}</span>
-            </div>
-            <SignUp routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
-            <p className="mt-4 text-center text-[12px] text-white/60">{ar ? 'حسابات الأعمال تأتي لاحقاً عبر Miirra Business.' : 'Business accounts come later via Miirra Business.'}</p>
-          </>
-        )}
+        <SignIn routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
       </div>
     </div>
   );
