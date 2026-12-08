@@ -512,42 +512,45 @@ export function KeypadHome() {
       go('recipient');
     }
   };
-  // Dark money-flow screen: the amount is the only bright thing on it, so the
-  // one decision this screen asks (how much) has nothing competing with it.
+  // Light reading surface, like Card and Activity: the three dock tabs have to
+  // read as one app, and a dark pad here showed a light gutter either side of
+  // it (the shell's own side padding). The amount is still the only large
+  // element on the screen, so the one decision this screen asks (how much)
+  // still has nothing competing with it.
   return (
-    <div className="flex min-h-dvh flex-col bg-dark px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] text-white">
+    <div className="-mx-4 flex min-h-dvh flex-col bg-canvas px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] text-ink sm:-mx-6">
       {scannedRecipient && (
-        <div className="mx-auto mt-2 w-full max-w-[340px] rounded-3xl border border-white/12 bg-white/8 p-4">
+        <div className="card mx-auto mt-2 w-full max-w-[340px] p-4">
           <div className="flex items-center gap-3">
             <Avatar name={scannedRecipient.name} size={46} />
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-brand2">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-brand">
                 {ar ? 'الدفع إلى' : 'Pay to'}
               </div>
-              <div className="truncate text-[15.5px] font-extrabold text-white">{scannedRecipient.name}</div>
-              <div className="truncate text-[11.5px] text-ondark3" dir="ltr">
+              <div className="truncate text-[15.5px] font-extrabold text-ink">{scannedRecipient.name}</div>
+              <div className="truncate text-[11.5px] text-ink3" dir="ltr">
                 {scannedRecipient.userId}
               </div>
             </div>
             <button onClick={() => setScannedRecipient(null)} aria-label={ar ? 'إلغاء' : 'Clear'}
-              className="grid h-11 w-11 flex-shrink-0 place-items-center rounded-full bg-white/10 text-ondark2 active:scale-95 transition">
+              className="grid h-11 w-11 flex-shrink-0 place-items-center rounded-full bg-canvas text-ink2 active:scale-95 transition">
               <Icon name="close" className="h-4 w-4" />
             </button>
           </div>
-          <div className="mt-3 flex items-center gap-1.5 border-t border-white/10 pt-3 text-[11.5px] font-semibold text-ondark3">
+          <div className="mt-3 flex items-center gap-1.5 border-t border-line pt-3 text-[11.5px] font-semibold text-ink3">
             <Icon name="check" className="h-3.5 w-3.5 text-success" />
             {ar ? 'تمت قراءة الرمز — أدخل المبلغ' : 'QR read — enter the amount'}
           </div>
         </div>
       )}
       {/* Balance sits under the amount, not above it. */}
-      <div className="mx-auto mt-5 rounded-full bg-white/10 px-3 py-1.5 text-[12px] font-bold text-white/80">
+      <div className="mx-auto mt-5 rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-bold text-ink2">
         <span className="money">{fmtMinor(balance?.availableMinor ?? 0)}</span> <span className="opacity-60">LYD</span> · {t('available')}
       </div>
       <div className="my-7 text-center">
-        <div className="money text-[52px] font-extrabold leading-none tracking-tight text-white sm:text-[58px]">
+        <div className="money text-[52px] font-extrabold leading-none tracking-tight text-ink sm:text-[58px]">
           {entry ? fmt(amount) : '0.00'}
-          <span className="ms-2 align-top text-[22px] font-bold text-ondark3">LYD</span>
+          <span className="ms-2 align-top text-[22px] font-bold text-ink3">LYD</span>
         </div>
       </div>
       {/* The keypad takes all the space that is left, so keys grow with the
@@ -559,7 +562,7 @@ export function KeypadHome() {
               if (k === 'del') return setEntry((e) => e.slice(0, -1));
               if (k === '.') return setEntry((e) => (e.includes('.') ? e : (e || '0') + '.'));
               setEntry((e) => (e.length < 9 ? e + k : e));
-            }} className="b-key h-full w-full">
+            }} className="b-key b-key-light h-full w-full">
             {k === 'del'
               ? <><Icon name="del" className="w-7 h-7" /><span className="sr-only">Backspace</span></>
               : k}
@@ -567,10 +570,10 @@ export function KeypadHome() {
         ))}
       </div>
       <div className="mx-auto mt-3 grid w-full max-w-[330px] grid-cols-3 gap-2.5">
-        <button onClick={() => go('request')} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl bg-white/8 text-[12px] font-bold text-ondark2 active:scale-95 transition">
+        <button onClick={() => go('request')} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-white text-[12px] font-bold text-ink2 active:scale-95 transition">
           <Icon name="down" className="h-5 w-5" />{ar ? 'اطلب' : 'Request'}
         </button>
-        <button onClick={() => go('scanQr')} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl bg-white/8 text-[12px] font-bold text-ondark2 active:scale-95 transition">
+        <button onClick={() => go('scanQr')} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-white text-[12px] font-bold text-ink2 active:scale-95 transition">
           <Icon name="qr" className="h-5 w-5" />{ar ? 'مسح سريع' : 'Quick scan'}
         </button>
         <button onClick={pay} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl grad-blue text-[12px] font-extrabold text-white active:scale-95 transition">
@@ -733,7 +736,7 @@ export function Review() {
   // The confirm step, on the immersive blue gradient: this is the last moment
   // before money moves, so it gets the heaviest surface in the app.
   return (
-    <div className="grad-review flex min-h-[92vh] flex-col px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(8px+env(safe-area-inset-top))] text-white">
+    <div className="grad-review -mx-4 flex min-h-dvh flex-col px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(8px+env(safe-area-inset-top))] text-white sm:-mx-6">
       <div className="mb-3">
         <button onClick={() => go('keypad')} aria-label="Back"
           className="grid h-11 w-11 place-items-center rounded-full text-white/90 active:bg-white/12 transition">
@@ -790,7 +793,7 @@ export function Confirm() {
   // Success state: dark, a halo, and nothing else. The only actions are the
   // receipt (primary) and going home.
   return (
-    <div className="flex min-h-[88vh] flex-col items-center justify-center bg-dark px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] text-center text-white">
+    <div className="-mx-4 flex min-h-dvh flex-col items-center justify-center bg-dark px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] text-center text-white sm:-mx-6">
       <div className="relative mb-6 grid h-[130px] w-[130px] place-items-center">
         <span className="sent-halo" />
         <span className="grid h-[78px] w-[78px] place-items-center rounded-full grad-blue text-white shadow-[0_0_0_12px_rgba(64,123,245,.18),0_12px_30px_rgba(45,98,236,.5)]">
@@ -889,7 +892,7 @@ export function Receipt() {
   };
 
   return (
-    <div className="grad-receipt flex min-h-[92vh] flex-col text-white">
+    <div className="grad-receipt -mx-4 flex min-h-dvh flex-col text-white sm:-mx-6">
       <div className="px-5 pt-[calc(6px+env(safe-area-inset-top))]">
         <div className="mb-3 flex items-center justify-between">
           <button onClick={() => { setTab('activity'); go('home'); }} aria-label="Back"

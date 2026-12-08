@@ -4,10 +4,13 @@
  * Miirra Pay design tokens — "immersive fintech" direction.
  *
  * A payments app has two kinds of screen and they should not look alike:
- *   - MONEY-FLOW screens (amount, review, PIN, sent) are DARK and immersive so
- *     the amount is the only thing on the screen and the flow feels weighty.
- *   - LIST/READING screens (home sheet, contacts, receipt detail) are LIGHT so
- *     a long list stays legible.
+ *   - READING screens (the three dock tabs — Card, Pay, Activity — plus the
+ *     recipient/contact lists) are LIGHT, so a long list stays legible and the
+ *     tabs read as one app. The Pay tab's number pad is light too: a dark pad
+ *     inside a light shell showed a light gutter either side of it.
+ *   - MONEY-FLOW screens (pay-with, review, PIN, sent, receipt) are DARK and
+ *     full-bleed (edge to edge, no light band underneath) so the amount is the
+ *     only thing on the screen and the flow feels weighty.
  * Blue is the accent. Money in/out and status always pair colour with an icon
  * and a word, never colour alone.
  */
@@ -129,6 +132,15 @@ input, select, button, textarea { font-family: var(--font-sans); }
   display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:14px;
   transition:background .12s, transform .1s; }
 .b-key:active{ background:rgba(255,255,255,.08); transform:scale(.94); }
+
+/* Light key (the Pay tab is a light reading surface, like Card and Activity).
+   `height:100%` lets a key stretch to fill its grid row (the keypad is flex-1
+   so keys scale with the screen); a white tile keeps a 56pt-comfortable target
+   and a visible tap target on a light canvas. */
+.b-key-light{ background:#fff; border:1px solid var(--color-line); color:var(--color-ink);
+  border-radius:16px; box-shadow:0 1px 2px rgba(13,15,22,.05);
+  transition:background .12s, transform .1s; }
+.b-key-light:active{ background:var(--color-line2); transform:scale(.96); }
 
 /* Circular PIN pad. */
 .pc-key{ width:64px; height:64px; border-radius:50%; border:none; background:#1A1C22; color:#fff;

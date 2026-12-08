@@ -93,7 +93,7 @@ export function PinScreen() {
   const locked = status?.locked;
 
   return (
-    <div className="flex min-h-[92vh] flex-col bg-dark px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(8px+env(safe-area-inset-top))] text-white">
+    <div className="-mx-4 flex min-h-dvh flex-col bg-dark px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(8px+env(safe-area-inset-top))] text-white sm:-mx-6">
       <div className="mb-3">
         <button onClick={() => go('review')} aria-label="Back"
           className="grid h-11 w-11 place-items-center rounded-full text-white/90 active:bg-white/12 transition">
