@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { SignIn, useAuth } from '@clerk/react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SignIn, useAuth, useSignIn } from '@clerk/react';
+import { isStaleSignInError, signInErrorSignature, RESUME_RESTART_MS } from './signin-guard';
 import { api } from './lib';
 import { useApp } from './store';
 
@@ -52,12 +53,60 @@ function ClerkInner() {
   const { signIn, lang } = useApp();
   const ar = lang === 'ar';
 
+  // Read-only view of the active Clerk sign-in attempt. Clerk's own <SignIn>
+  // still owns every interaction; we only watch its result so a stale attempt
+  // can be noticed and recovered instead of dead-ending the user.
+  const { errors, fetchStatus } = useSignIn();
+  // Bumping this key remounts <SignIn>, which makes Clerk start a brand-new
+  // attempt (identifier + prepareFirstFactor) rather than mutating the old one.
+  const [attemptKey, setAttemptKey] = useState(0);
+  const [recovered, setRecovered] = useState(false);
+  const handledError = useRef<string | null>(null);
+  const restart = useCallback(() => {
+    setAttemptKey((k) => k + 1);
+    setRecovered(true);
+    window.setTimeout(() => setRecovered(false), 4000);
+  }, []);
+
   // Keep the document language/direction in step with the app on the auth
   // screen (the app shell isn't mounted yet, so nothing else sets it).
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = ar ? 'rtl' : 'ltr';
   }, [lang, ar]);
+
+  // 1. Clerk refused to mutate a superseded/expired attempt. There is nothing
+  //    to recover in place, so restart the attempt instead of leaving the user
+  //    on a dead verification step. Never while a request is in flight (that
+  //    would abort a legitimate submission) and only once per distinct error.
+  useEffect(() => {
+    if (!isStaleSignInError(errors)) { handledError.current = null; return; }
+    if (fetchStatus === 'fetching') return;
+    const sig = signInErrorSignature(errors);
+    if (handledError.current === sig) return;
+    handledError.current = sig;
+    restart();
+  }, [errors, fetchStatus, restart]);
+
+  // 2. Prevent the state that causes it: iOS Safari restores a page from the
+  //    back/forward cache with Clerk's in-memory attempt still mounted, and a
+  //    long stretch in the background can leave it stale too. Both are the
+  //    conditions above, so resume with a clean attempt.
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt >= RESUME_RESTART_MS) restart();
+    };
+    // The persisted flag on pageshow is exactly the bfcache case on iOS Safari.
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) restart(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [restart]);
 
   // Sign in ONCE. Token refreshing + identity syncing now live in
   // useSessionKeeper (web/src/identity.ts), which mounts with the Shell and
@@ -96,7 +145,12 @@ function ClerkInner() {
   return (
     <div className="auth-screen">
       <div className="auth-inner">
-        <SignIn routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
+        <SignIn key={attemptKey} routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
+        {recovered && (
+          <p role="status" className="mt-4 text-center text-[12px] font-semibold text-white/80">
+            {ar ? 'أُعيدت محاولة تسجيل الدخول — أدخل رقمك من جديد.' : 'Sign-in restarted — please re-enter your number.'}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -137,7 +137,10 @@ input, select, button, textarea { font-family: var(--font-sans); }
    `height:100%` lets a key stretch to fill its grid row (the keypad is flex-1
    so keys scale with the screen); a white tile keeps a 56pt-comfortable target
    and a visible tap target on a light canvas. */
-.b-key-light{ background:#fff; border:1px solid var(--color-line); color:var(--color-ink);
+/* 44pt floor (Apple HIG minimum) rather than the 56pt the dark keypad used:
+     four rows at 56px overflowed a 640px viewport once the hero took its
+     share. The keys still stretch to fill whatever space is left. */
+.b-key-light{ min-height:44px; background:#fff; border:1px solid var(--color-line); color:var(--color-ink);
   border-radius:16px; box-shadow:0 1px 2px rgba(13,15,22,.05);
   transition:background .12s, transform .1s; }
 .b-key-light:active{ background:var(--color-line2); transform:scale(.96); }

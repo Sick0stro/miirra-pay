@@ -543,19 +543,24 @@ export function KeypadHome() {
           </div>
         </div>
       )}
-      {/* Balance sits under the amount, not above it. */}
-      <div className="mx-auto mt-5 rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-bold text-ink2">
-        <span className="money">{fmtMinor(balance?.availableMinor ?? 0)}</span> <span className="opacity-60">LYD</span> · {t('available')}
-      </div>
-      <div className="my-7 text-center">
-        <div className="money text-[52px] font-extrabold leading-none tracking-tight text-ink sm:text-[58px]">
+      {/* Amount hero. The Available pill and the readout share ONE block that
+          owns about a third of the viewport (min(280px, 32dvh)), vertically
+          centred with a gap-4 between them, so the amount is unambiguously the
+          largest thing on the screen. dvh + min() (not a %) so the basis is a
+          definite length inside this min-height-driven column. */}
+      <div className="flex shrink-0 grow-0 basis-[min(320px,32dvh)] flex-col items-center justify-center gap-4 px-2 py-4">
+        <div className="mx-auto rounded-full border border-line bg-white px-4 py-2 text-[13px] font-bold text-ink2 shadow-[0_1px_2px_rgba(13,15,22,.05)]">
+          <span className="money">{fmtMinor(balance?.availableMinor ?? 0)}</span> <span className="opacity-60">LYD</span> · {t('available')}
+        </div>
+        <div className="money text-6xl font-extrabold leading-none tracking-tight text-ink">
           {entry ? fmt(amount) : '0.00'}
-          <span className="ms-2 align-top text-[22px] font-bold text-ink3">LYD</span>
+          <span className="ms-2 align-top text-xl font-semibold text-ink3">LYD</span>
         </div>
       </div>
-      {/* The keypad takes all the space that is left, so keys grow with the
-          screen and its bottom edge meets the action row with no dead band. */}
-      <div className="mx-auto grid w-full max-w-[330px] flex-1 grid-cols-3 grid-rows-4 gap-x-4 gap-y-1.5">
+      {/* The keypad takes the space that is left, so its bottom edge meets the
+          action row with no dead band. min-h-0 lets it give space back to the
+          hero above on short screens instead of pushing the action row off. */}
+      <div className="mx-auto grid w-full max-w-[330px] min-h-0 flex-1 grid-cols-3 grid-rows-4 gap-x-4 gap-y-2.5">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map((k) => (
           <button key={k} aria-label={k === 'del' ? 'Delete' : k}
             onClick={() => {
