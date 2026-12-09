@@ -382,7 +382,7 @@ walletsRoute.get('/activity', requireAuth, async (c) => {
       t.status,
       t.principal_minor,
       t.fee_minor,
-      t.counterparty_user_id,
+      COALESCE(MAX(wt.counterparty_user_id), MAX(t.counterparty_user_id)) AS counterparty_user_id,
       t.idempotency_key,
       t.created_at,
       COALESCE(SUM(CASE WHEN b.debit_account_id  = ${accountIdStr} THEN b.amount_minor ELSE 0 END), 0) AS out_minor,
@@ -390,9 +390,13 @@ walletsRoute.get('/activity', requireAuth, async (c) => {
       COALESCE(SUM(CASE WHEN b.phase = 'pending' THEN b.amount_minor ELSE 0 END), 0) AS pending_minor
     FROM miirra_pay.ledger_transfer_bindings b
     JOIN miirra_pay.payment_transactions t ON t.id = b.transaction_id
+    -- One row per (transaction, account) holds that side's counterparty: the
+    -- receiver for the sender's row, the sender for the receiver's row.
+    LEFT JOIN miirra_pay.wallet_transactions wt
+      ON wt.transaction_id = t.id AND wt.account_id = ${accountIdStr}
     WHERE b.debit_account_id = ${accountIdStr} OR b.credit_account_id = ${accountIdStr}
     GROUP BY t.id, t.transaction_type, t.status, t.principal_minor, t.fee_minor,
-             t.counterparty_user_id, t.idempotency_key, t.created_at
+             t.idempotency_key, t.created_at
     ORDER BY t.created_at DESC
     LIMIT ${limit}
   `);
@@ -437,7 +441,12 @@ walletsRoute.get('/activity', requireAuth, async (c) => {
     };
     const outMinor = Number(row.out_minor);
     const inMinor = Number(row.in_minor);
-    const counterpartyId = row.counterparty_user_id;
+    // A shared column (top-ups, or the pre-fix rows in history) can name the
+    // caller as their own counterparty; "you received from yourself" is never
+    // useful, so it becomes no counterparty at all.
+    const counterpartyId = row.counterparty_user_id && row.counterparty_user_id !== user.id
+      ? row.counterparty_user_id
+      : null;
     return {
       id: row.id,
       kind:
@@ -728,6 +737,23 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
       detail: JSON.stringify(aml.flags),
     });
     throw forbidden('Transfer blocked pending AML review');
+  }
+
+  // A wallet-to-wallet transfer must reach a REAL person. Any id string
+  // would otherwise be accepted and a ledger account minted for it — which is
+  // how a malformed QR moved money into an account belonging to nobody. When a
+  // Clerk secret is configured (production), resolve the receiver's identity
+  // first and refuse if it does not exist. Local dev has no secret, so the
+  // permissive path keeps the offline suites working.
+  const hasDirectory = !!c.env.CLERK_SECRET_KEY;
+  if (hasDirectory) {
+    const chk = await fetch(
+      `https://api.clerk.com/v1/users/${encodeURIComponent(receiverUserId)}`,
+      { headers: { authorization: 'Bearer ' + c.env.CLERK_SECRET_KEY } },
+    );
+    if (!chk.ok) {
+      throw notFound('Recipient has no Miirra wallet account — cannot transfer');
+    }
   }
 
   // Ensure both accounts exist.

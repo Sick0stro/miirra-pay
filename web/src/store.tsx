@@ -187,6 +187,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUserId(me.id);
     setAuthed(true);
   };
+  // A restored session (a stored token or dev user) skips signIn(), so the
+  // identity is never fetched — including the user id "My QR" has to encode.
+  // Hydrate it once from the server. Clerk's own profile sync (useSessionKeeper)
+  // fills the display fields later; this guarantees the id is present.
+  useEffect(() => {
+    if (!authed || userId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const me = await api.me();
+        if (cancelled) return;
+        setUserName(me.name || me.email || '');
+        setUserImageUrl(me.imageUrl ?? null);
+        setUserPhone(me.phone ?? null);
+        setUserUsername(me.username ?? null);
+        setUserHasPassword(!!me.hasPassword);
+        setUserHasTwoFactor(!!me.hasTwoFactor);
+        if (me.id) setUserId(me.id);
+      } catch { /* a bad session surfaces through refresh(); the gate handles it */ }
+    })();
+    return () => { cancelled = true; };
+  }, [authed, userId]);
+
   const setIdentity = useCallback((id: { name: string; username?: string | null; imageUrl?: string | null; phone?: string | null }) => {
     if (id.name && id.name !== 'Miirra user') { setUserName(id.name); }
     if (id.username !== undefined) setUserUsername(id.username ?? null);
@@ -205,7 +228,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUserId('');
   };
 
-  const go = (r: Route) => setRoute(r);
+  // 'keypad' is the Pay TAB, not a screen of its own. Routing to it must land
+  // on the keypad with the dock showing and the Pay tab selected — the same as
+  // tapping Pay in the dock. It used to be a bare setRoute, and since App.tsx
+  // has no 'keypad' case it silently rendered CardHome instead, which is how a
+  // QR scan (or picking a recipient) looked like it worked and never paid.
+  const go = (r: Route) => {
+    if (r === 'keypad') { setTab('pay'); setRoute('home'); return; }
+    setRoute(r);
+  };
   const back = () => setRoute((r) => (r === 'home' ? r : 'home'));
 
   const setLinkedIban = (iban: string | null) => {
@@ -257,12 +288,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setFlow({ ...f, step: 'done', txId });
       setLastReceipt({ ...f, step: 'done', txId });
       setRoute('confirm');
+      // The draft has done its job (it carried the amount across the keypad ->
+      // recipient -> keypad hops); clear it so the next send starts empty.
+      setDraftAmountMinor(0);
       refresh();
     } catch (e: any) {
       setFlow({ ...f, step: 'review', error: e?.message || 'Payment failed' });
       showToast(e?.message || 'Payment failed');
     }
-  }, [refresh, showToast]);
+  }, [refresh, showToast, setDraftAmountMinor]);
 
   /**
    * Slide-to-confirm. Above the PIN threshold the flow stops at the PIN screen

@@ -51,11 +51,18 @@ export function parseMiirraQr(raw: string): { target: string; amountMinor: numbe
   return null;
 }
 
-/** Build this user's payment payload. */
+/**
+ * Build this user's payment payload. The id is the payable identifier — a code
+ * without it (or carrying a display name in its place) can never be resolved
+ * by the payer, so it is only built once the real id is known.
+ */
 export function myQrPayload(username: string | null, userId: string): string {
   const u = (username || 'miirra').replace(/^@+/, '');
   return `miirra://pay?u=${encodeURIComponent(u)}&id=${encodeURIComponent(userId)}`;
 }
+
+/** True when this user's payment code is payable (their real id is known). */
+export const qrReady = (userId: string): boolean => !!userId;
 
 async function decodeFromVideo(v: HTMLVideoElement): Promise<string | null> {
   const BD = (window as any).BarcodeDetector;
@@ -124,29 +131,38 @@ export function ScanQr() {
     hitRef.current = true;
     stopCamera();
     setResolving(true);
-    // The QR may carry a @username rather than an id; resolve it to the user id
-    // the transfer route needs.
+    // The QR may carry a @username or a user id; both must resolve to the
+    // account the transfer route will actually pay.
     let target = parsed.target;
-    try {
-      if (!target.startsWith('user_')) {
+    let recipient: { userId: string; name: string } | null = null;
+    if (target.startsWith('user_')) {
+      // A real user id is already the payable identifier — no lookup needed.
+      recipient = { userId: target, name: target };
+    } else {
+      try {
         const u = target.replace(/^@+/, '');
         const r = await api.users(u);
-        const hit = (r.users || []).find((x) => (x.username || '').toLowerCase() === u.toLowerCase())
-          || (r.users || [])[0];
+        // EXACT match only. Falling back to the first row of the directory is
+        // how one person's QR ends up paying a different, arbitrary user.
+        const hit = (r.users || []).find((x) => (x.username || '').toLowerCase() === u.toLowerCase());
         if (hit) {
           target = hit.userId;
-          if (parsed.amountMinor > 0) setDraftAmountMinor(parsed.amountMinor);
-          setScannedRecipient({ userId: hit.userId, name: hit.name });
-          showToast(ar ? `تم العثور على ${hit.name}` : `Found ${hit.name}`);
-          go('keypad');
-          return;
+          recipient = { userId: hit.userId, name: hit.name };
         }
-      }
-    } catch { /* fall through to the raw id */ }
+      } catch { /* fall through to the refusal below */ }
+    }
 
-    setScannedRecipient({ userId: target, name: target });
+    if (!recipient) {
+      // A @username that resolved to nothing is unknown: never send money to a
+      // guessed account. Keep the scan screen open so the code can be retried.
+      setResolving(false);
+      showToast(ar ? 'لم نجد هذا المستخدم — تحقق من الرمز' : 'Couldn\u2019t find that Miirra user');
+      return;
+    }
+
+    setScannedRecipient(recipient);
     if (parsed.amountMinor > 0) setDraftAmountMinor(parsed.amountMinor);
-    showToast(ar ? 'تم قراءة رمز المستلم' : 'Recipient QR read · enter amount');
+    showToast(ar ? `تم العثور على ${recipient.name}` : `Found ${recipient.name}`);
     go('keypad');
   };
 
@@ -290,16 +306,22 @@ export function ScanQr() {
         </>
       ) : (
         <Card className="text-center">
+          {userId ? (
           <div className="mx-auto mb-4 h-56 w-56 rounded-2xl border border-line bg-white p-4">
             <QRCodeSVG value={payload} size={192} level="M" includeMargin />
           </div>
+          ) : (
+          <div className="mx-auto mb-4 grid h-56 w-56 place-items-center rounded-2xl border border-line bg-white p-6 text-center text-[13px] font-semibold text-ink3">
+            {ar ? 'جارٍ تحضير رمز الدفع…' : 'Preparing your payment code…'}
+          </div>
+          )}
           <div className="font-extrabold text-ink" dir="ltr">
             {userUsername ? `@${userUsername.replace(/^@+/, '')}` : userName}
           </div>
           <div className="mt-1 truncate text-[11px] text-ink3" dir="ltr">{userId}</div>
           <div className="mt-1 text-[12px] text-ink2">{ar ? 'امسح لإرسال الأموال لي' : 'Scan to send me money'}</div>
-          <button onClick={() => { navigator.clipboard?.writeText(payload); showToast(t('copied')); }}
-            className="mx-auto mt-3 inline-flex h-11 items-center gap-2 rounded-full bg-brandtint px-4 text-[12.5px] font-bold text-brand active:scale-95 transition">
+          <button onClick={() => { if (!qrReady(userId)) return; navigator.clipboard?.writeText(payload); showToast(t('copied')); }}
+            className={`mx-auto mt-3 inline-flex h-11 items-center gap-2 rounded-full bg-brandtint px-4 text-[12.5px] font-bold text-brand active:scale-95 transition ${qrReady(userId) ? '' : 'pointer-events-none opacity-50'}`}>
             <Icon name="share" className="h-4 w-4" /> {ar ? 'نسخ الرابط' : 'Copy payment link'}
           </button>
         </Card>

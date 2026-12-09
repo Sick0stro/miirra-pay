@@ -496,10 +496,16 @@ export function Withdraw() {
 }
 // ── 5. Keypad home (Pay tab) ──────────────────────────────────────────────────
 export function KeypadHome() {
-  const { lang, balance, go, showToast, setDraftAmountMinor, initiatePayment, scannedRecipient, setScannedRecipient } = useApp();
+  const { lang, balance, go, showToast, draftAmountMinor, setDraftAmountMinor, initiatePayment, scannedRecipient, setScannedRecipient } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
-  const [entry, setEntry] = useState('');
+  const [entry, setEntry] = useState(() => (draftAmountMinor > 0 ? String(draftAmountMinor / 100) : ''));
+  // The amount lives in the store while the user is away (set before going to
+  // the recipient screen, and by a QR code that carries ?amt=). Adopt it on
+  // return, so an amount typed before scanning is not lost.
+  useEffect(() => {
+    if (draftAmountMinor > 0) setEntry(String(draftAmountMinor / 100));
+  }, [draftAmountMinor]);
   const amount = parseFloat(entry || '0');
   const pay = () => {
     if (amount <= 0) return showToast(t('amount'));
