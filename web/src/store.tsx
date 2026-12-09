@@ -14,7 +14,7 @@ export type FlowStep = 'idle' | 'review' | 'pin' | 'biometric' | 'settling' | 'd
 export interface Flow {
   step: FlowStep;
   amountMinor: number;
-  recipient: Contact | { userId?: string; raw?: string; name: string };
+  recipient: Contact | { userId?: string; raw?: string; name: string; imageUrl?: string | null };
   note: string;
   source: 'keypad' | 'qr' | 'checkout' | 'withdraw' | 'request';
   /** Idempotency key minted when the flow starts, so the step-up token the PIN
@@ -86,7 +86,7 @@ interface AppState {
   setDraftAmountMinor: (n: number) => void;
 
   /** Recipient captured from a scanned Miirra QR (real handoff between users). */
-  scannedRecipient: { userId: string; name: string } | null;
+  scannedRecipient: { userId: string; name: string; imageUrl?: string | null } | null;
   setScannedRecipient: (r: { userId: string; name: string } | null) => void;
 
   userName: string;
@@ -130,7 +130,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastReceipt, setLastReceipt] = useState<Flow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [draftAmountMinor, setDraftAmountMinor] = useState(0);
-  const [scannedRecipient, setScannedRecipient] = useState<{ userId: string; name: string } | null>(null);
+  const [scannedRecipient, setScannedRecipient] = useState<{ userId: string; name: string; imageUrl?: string | null } | null>(null);
   // Empty until a real profile resolves; the UI shows a skeleton instead of a
   // placeholder name so a generic 'Miirra user' can never be mistaken for real.
   const [userName, setUserName] = useState('');
@@ -277,7 +277,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const r = await api.transfer({
           idempotencyKey: f.idempotencyKey || newIdem('pay'),
           receiver: 'userId' in f.recipient && (f.recipient as any).userId
-            ? { userId: (f.recipient as any).userId }
+            ? {
+                userId: (f.recipient as any).userId,
+                ...((f.recipient as any).name ? { name: (f.recipient as any).name } : {}),
+                ...((f.recipient as any).imageUrl ? { imageUrl: (f.recipient as any).imageUrl } : {}),
+              }
             : { raw: (f.recipient as any).raw },
           amountMinor: f.amountMinor,
           note: f.note || undefined,

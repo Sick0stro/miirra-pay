@@ -112,7 +112,7 @@ async function decodeFromFile(file: File): Promise<string | null> {
 }
 
 export function ScanQr() {
-  const { lang, go, setDraftAmountMinor, setScannedRecipient, showToast, userName, userId, userUsername } = useApp();
+  const { lang, go, setDraftAmountMinor, setScannedRecipient, showToast, initiatePayment, userName, userId, userUsername, draftAmountMinor } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [mode, setMode] = useState<'scan' | 'my'>('scan');
@@ -131,37 +131,58 @@ export function ScanQr() {
     hitRef.current = true;
     stopCamera();
     setResolving(true);
-    // The QR may carry a @username or a user id; both must resolve to the
-    // account the transfer route will actually pay.
+    // The QR may carry a @username or a user id. A real user id is always
+    // payable; a @username must resolve through the directory. Either way we
+    // want that person's real name and photo — echoing a raw user id is what
+    // made the review, confirm and history screens show "user_…" and a generic
+    // initial.
     let target = parsed.target;
-    let recipient: { userId: string; name: string } | null = null;
-    if (target.startsWith('user_')) {
-      // A real user id is already the payable identifier — no lookup needed.
-      recipient = { userId: target, name: target };
-    } else {
-      try {
-        const u = target.replace(/^@+/, '');
-        const r = await api.users(u);
-        // EXACT match only. Falling back to the first row of the directory is
-        // how one person's QR ends up paying a different, arbitrary user.
-        const hit = (r.users || []).find((x) => (x.username || '').toLowerCase() === u.toLowerCase());
-        if (hit) {
-          target = hit.userId;
-          recipient = { userId: hit.userId, name: hit.name };
-        }
-      } catch { /* fall through to the refusal below */ }
-    }
+    const isUserId = /^user_[A-Za-z0-9_-]+$/.test(target);
+    // Start from the identifier itself (an id is payable as-is), then let the
+    // directory fill in the real name and photo when it can.
+    let recipient: { userId: string; name: string; imageUrl?: string | null } = {
+      userId: target,
+      name: isUserId ? target : target.replace(/^@+/, ''),
+      imageUrl: null,
+    };
+    let hitFound = false;
+    try {
+      const u = target.replace(/^@+/, '');
+      const r = await api.users(u);
+      // An exact id match, or an EXACT handle match. Falling back to the first
+      // row of the directory is how one person's QR pays a different,
+      // arbitrary user, so there is no such fallback.
+      const hit = (r.users || []).find((x) => x.userId === target)
+        || (r.users || []).find((x) => (x.username || '').toLowerCase() === u.toLowerCase());
+      if (hit) {
+        hitFound = true;
+        recipient = { userId: hit.userId, name: hit.name || hit.userId, imageUrl: hit.imageUrl ?? null };
+      }
+    } catch { /* directory unavailable: an id is still payable on its own */ }
 
-    if (!recipient) {
-      // A @username that resolved to nothing is unknown: never send money to a
-      // guessed account. Keep the scan screen open so the code can be retried.
+    // A @username that resolved to nothing is unknown: never send money to a
+    // guessed account. Keep the scan screen open so the code can be retried.
+    if (!isUserId && !hitFound) {
       setResolving(false);
       showToast(ar ? 'لم نجد هذا المستخدم — تحقق من الرمز' : 'Couldn\u2019t find that Miirra user');
       return;
     }
 
+    // The payer already told us how much: typing an amount, tapping Send and
+    // then scanning is one intent, so it goes straight to review instead of
+    // back to the number pad for a second Send.
+    const amountMinor = parsed.amountMinor > 0 ? parsed.amountMinor : draftAmountMinor;
     setScannedRecipient(recipient);
-    if (parsed.amountMinor > 0) setDraftAmountMinor(parsed.amountMinor);
+    if (amountMinor > 0) {
+      setDraftAmountMinor(amountMinor);
+      setResolving(false);
+      initiatePayment({ amountMinor, recipient, note: '', source: 'qr' });
+      return;
+    }
+
+    // No amount yet: back to the keypad to enter one (the normal QR-first path).
+    // Here the toast is useful: it confirms the scan before the amount is typed.
+    setResolving(false);
     showToast(ar ? `تم العثور على ${recipient.name}` : `Found ${recipient.name}`);
     go('keypad');
   };

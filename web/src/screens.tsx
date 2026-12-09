@@ -88,7 +88,7 @@ export function ActivityScreen() {
               <div className="mb-2 px-1 text-[12px] font-bold text-ink2">{dayLabel}</div>
               <div className="flex flex-col gap-2">{items.map((a) => (
                 <ActivityRow key={a.id} a={a} lang={lang}
-                  onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />
+                  onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference, userId: a.counterparty?.userId, imageUrl: a.counterparty?.imageUrl ?? null }, note: '', source: 'keypad' })} />
               ))}</div>
             </section>
           ))}
@@ -112,16 +112,16 @@ function PeopleStrip({ limit = 8 }: { limit?: number }) {
   const { lang, activity, go, setScannedRecipient } = useApp();
   const ar = lang === 'ar';
   const people = useMemo(() => {
-    const seen = new Map<string, { name: string; last: number }>();
+    const seen = new Map<string, { name: string; imageUrl?: string | null; last: number }>();
     for (const a of activity) {
       const c = a.counterparty;
       if (!c?.userId || seen.has(c.userId)) continue;
-      seen.set(c.userId, { name: c.name || 'Miirra user', last: a.createdAt });
+      seen.set(c.userId, { name: c.name || 'Miirra user', imageUrl: c.imageUrl ?? null, last: a.createdAt });
       if (seen.size >= limit) break;
     }
     return [...seen.entries()]
       .sort((x, y) => y[1].last - x[1].last)
-      .map(([userId, v]) => ({ userId, name: v.name }));
+      .map(([userId, v]) => ({ userId, name: v.name, imageUrl: v.imageUrl }));
   }, [activity, limit]);
   if (people.length === 0) {
     return (
@@ -303,7 +303,7 @@ export function CardHome() {
                 <div className="mb-3 px-1 text-[12px] font-bold text-ink2">{dayLabel}</div>
                 <div className="flex flex-col gap-3">{items.map((a) => (
                   <ActivityRow key={a.id} a={a} lang={lang}
-                    onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference }, note: '', source: 'keypad' })} />
+                    onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference, userId: a.counterparty?.userId, imageUrl: a.counterparty?.imageUrl ?? null }, note: '', source: 'keypad' })} />
                 ))}</div>
               </section>
             ))}
@@ -640,7 +640,7 @@ export function Recipient() {
       const c = a.counterparty;
       if (!c?.userId || seen.has(c.userId)) continue;
       seen.set(c.userId, {
-        u: { userId: c.userId, name: c.name || 'Miirra user' },
+        u: { userId: c.userId, name: c.name || 'Miirra user', imageUrl: c.imageUrl ?? null },
         at: a.createdAt,
         direction: a.direction,
       });
@@ -737,11 +737,12 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 // ── 8. Review + Slide to Pay ───────────────────────────────────────────────────
 export function Review() {
-  const { lang, flow, completeSwipe, go, userName } = useApp();
+  const { lang, flow, completeSwipe, go, userName, userImageUrl } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const r = flow.recipient as any;
   const name = r?.name || r?.raw || '—';
+  const rPhoto: string | null = r?.imageUrl ?? null;
   const fee = 0;
   const big = flow.amountMinor > FACE_VERIFY_LYD * 100;
   // The confirm step, on the immersive blue gradient: this is the last moment
@@ -755,15 +756,22 @@ export function Review() {
         </button>
       </div>
       <div className="pt-2 text-center">
-        {/* The two parties, overlapping — one glance at who is paying whom. */}
+        {/* The two parties, overlapping — one glance at who is paying whom.
+            A photo whenever we have one; an initial only as the fallback. */}
         <div className="mb-4 flex items-center justify-center">
-          {['me' as const, (name || 'M')[0].toUpperCase()].map((who, i) => (
-            <span key={i}
-              className="grid h-14 w-14 place-items-center rounded-full border-2 border-white/85 bg-white/20 text-[13px] font-extrabold text-white"
-              style={i === 1 ? { marginInlineStart: -12 } : undefined}>
-              {who === 'me' ? ((userName || 'M')[0].toUpperCase()) : who}
-            </span>
-          ))}
+          {([true, false] as const).map((isMe, i) => {
+            const photo = isMe ? userImageUrl : rPhoto;
+            const initial = (isMe ? (userName || 'M') : (name || 'M'))[0].toUpperCase();
+            return (
+              <span key={i}
+                className="grid h-14 w-14 place-items-center overflow-hidden rounded-full border-2 border-white/85 bg-white/20 text-[13px] font-extrabold text-white"
+                style={i === 1 ? { marginInlineStart: -12 } : undefined}>
+                {photo
+                  ? <img src={photo} alt="" className="h-full w-full object-cover" />
+                  : initial}
+              </span>
+            );
+          })}
         </div>
         <div className="text-[13px] text-white/85">{ar ? 'الإرسال إلى' : 'Sending to'} <span className="font-bold text-white">{name}</span></div>
         <div className="money mt-2 text-[40px] font-extrabold leading-none tracking-tight text-white">
@@ -797,10 +805,15 @@ export function Review() {
 }
 // ── 10. Confirmation ───────────────────────────────────────────────────────────
 export function Confirm() {
-  const { lang, lastReceipt, go, setTab, openReceipt } = useApp();
+  const { lang, lastReceipt, go, setTab, openReceipt, userImageUrl, userName } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const r = lastReceipt?.recipient as any;
+  const rPhoto: string | null = r?.imageUrl ?? null;
+  const party = (photo: string | null, initial: string) =>
+    photo
+      ? <img src={photo} alt="" className="h-11 w-11 rounded-full object-cover" />
+      : <span className="grid h-11 w-11 place-items-center rounded-full bg-white/15 text-[15px] font-bold text-white/80">{initial}</span>;
   // Success state: dark, a halo, and nothing else. The only actions are the
   // receipt (primary) and going home.
   return (
@@ -817,9 +830,9 @@ export function Confirm() {
       </div>
       <div className="mt-1 text-[14px] text-ondark2">{ar ? 'إلى' : 'to'} {r?.name || '—'}</div>
       <div className="mt-6 flex items-center justify-center gap-2">
-        <span className="h-11 w-11 rounded-full bg-white/10" />
+        {party(userImageUrl, (userName || 'M')[0].toUpperCase())}
         <span className="h-2 w-11 border-t-2 border-dashed border-brand2" />
-        <span className="h-11 w-11 rounded-full bg-white/10" />
+        {party(rPhoto, (r?.name || 'M')[0].toUpperCase())}
       </div>
       <div className="mt-8 w-full max-w-[320px] space-y-3">
         <Button onClick={() => openReceipt(lastReceipt)}>{ar ? 'عرض الإيصال' : 'View receipt'}</Button>
@@ -849,12 +862,19 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
   const incoming = a.direction === 'in';
   return (
     <Card onClick={onClick} className="flex items-center gap-3 !rounded-2xl !p-3.5">
-      {/* Direction disc: brand for out, success for in — always paired with the
-          sign on the amount, so colour is never the only signal. */}
-      <span className={`grid h-10 w-10 flex-shrink-0 place-items-center rounded-full ${
-        incoming ? 'bg-successsoft text-success' : 'bg-brandsoft text-brand'}`}>
-        <Icon name={incoming ? 'down' : 'up'} className="h-5 w-5" />
-      </span>
+      {/* The other person's photo when we have one; otherwise the direction
+          disc (brand for out, success for in). Colour is never the only
+          signal either way — the row also carries the "Sent"/"Received" word
+          and the +/− sign on the amount. */}
+      {a.counterparty?.imageUrl ? (
+        <img src={a.counterparty.imageUrl} alt=""
+          className="h-10 w-10 flex-shrink-0 rounded-full object-cover" />
+      ) : (
+        <span className={`grid h-10 w-10 flex-shrink-0 place-items-center rounded-full ${
+          incoming ? 'bg-successsoft text-success' : 'bg-brandsoft text-brand'}`}>
+          <Icon name={incoming ? 'down' : 'up'} className="h-5 w-5" />
+        </span>
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-bold leading-tight text-ink">{who}</span>
         <span className="mt-1.5 flex items-center gap-1.5">
@@ -874,10 +894,11 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
 }
 // ── 12. Receipt / mesh sync ─────────────────────────────────────────────────────
 export function Receipt() {
-  const { lang, lastReceipt, go, showToast, setTab } = useApp();
+  const { lang, lastReceipt, go, showToast, setTab, userImageUrl } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const r = lastReceipt?.recipient as any;
+  const rPhoto: string | null = r?.imageUrl ?? null;
   const rows: Array<[string, string]> = [
     [ar ? 'المبلغ' : 'Amount', fmtMinor(lastReceipt?.amountMinor ?? 0) + ' LYD'],
     [t('fee'), '0.00 LYD'],
@@ -917,8 +938,10 @@ export function Receipt() {
       <div className="flex flex-1 flex-col justify-between rounded-t-[28px] bg-white px-5 pb-8 pt-7 text-ink">
         <div>
           <div className="text-center">
-            <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-successsoft text-success">
-              <Icon name="check" className="h-7 w-7" />
+            <div className="mx-auto mb-3 grid h-14 w-14 place-items-center overflow-hidden rounded-full bg-successsoft text-success">
+              {rPhoto
+                ? <img src={rPhoto} alt="" className="h-full w-full object-cover" />
+                : <Icon name="check" className="h-7 w-7" />}
             </div>
             <div className="text-[13px] font-medium text-ink2">{r?.name || '—'}</div>
             <div className="money mt-1 text-[36px] font-extrabold tracking-tight text-ink">

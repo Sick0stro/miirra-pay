@@ -401,7 +401,10 @@ walletsRoute.get('/activity', requireAuth, async (c) => {
     LIMIT ${limit}
   `);
 
-  // Counterparty display names come from identity's table (read-only).
+  // Counterparty display names + photos. Clerk is the source of truth for
+  // identities (the directory already reads it), so a wallet transfer shows a
+  // real name and photo rather than the raw user id. Local/dev has no secret,
+  // so it falls back to the identity table and then to payment_parties.
   const ids = [
     ...new Set(
       rows.rows
@@ -409,20 +412,52 @@ walletsRoute.get('/activity', requireAuth, async (c) => {
         .filter((x): x is string => !!x),
     ),
   ];
-  const names = new Map<string, string>();
+  const names = new Map<string, { name: string; imageUrl: string | null }>();
+  const put = (id: string, name: string, imageUrl: string | null) => {
+    if (id && !names.has(id)) names.set(id, { name: name || id, imageUrl });
+  };
   if (ids.length > 0) {
-    try {
-      const nameRows = await db.execute(sql`
-        SELECT id, name, email FROM public."user" WHERE id IN ${sql.raw(`(${ids.map((i) => `'${i.replace(/'/g, "''")}'`).join(',')})`)}
-      `);
-      for (const r of nameRows.rows as Array<{ id: string; name: string | null; email: string | null }>) {
-        names.set(r.id, r.name ?? r.email ?? r.id);
-      }
-    } catch (err) {
-      // Identity may not be reachable in some deployments — the feed still
-      // works, it just shows ids instead of names.
-      console.error('[miirra-pay] counterparty name lookup failed:', err instanceof Error ? err.message : err);
+    const secret = c.env.CLERK_SECRET_KEY;
+    if (secret) {
+      // One bounded Clerk call for the whole page of counterparties.
+      try {
+        const r = await fetch('https://api.clerk.com/v1/users?limit=' + Math.min(100, Math.max(ids.length * 2, 20)), {
+          headers: { authorization: 'Bearer ' + secret },
+        });
+        if (r.ok) {
+          const j: any = await r.json();
+          const all: any[] = Array.isArray(j) ? j : (j.data ?? []);
+          for (const u of all) {
+            if (!u?.id || !ids.includes(u.id)) continue;
+            put(u.id, [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || '', u.image_url ?? null);
+          }
+        }
+      } catch { /* directory outage → the fallbacks below still name them */ }
     }
+    if (names.size < ids.length) {
+      try {
+        const nameRows = await db.execute(sql`
+          SELECT id, name, email FROM public."user" WHERE id IN ${sql.raw(`(${ids.map((i) => `'${i.replace(/'/g, "''")}'`).join(',')})`)}
+        `);
+        for (const r of nameRows.rows as Array<{ id: string; name: string | null; email: string | null }>) {
+          put(r.id, r.name ?? r.email ?? '', null);
+        }
+      } catch (err) {
+        console.error('[miirra-pay] counterparty name lookup failed:', err instanceof Error ? err.message : err);
+      }
+    }
+    if (names.size < ids.length) {
+      try {
+        const partyRows = await db.execute(sql`
+          SELECT platform_id, display_name FROM miirra_pay.payment_parties
+          WHERE platform_id IN ${sql.raw(`(${ids.map((i) => `'${i.replace(/'/g, "''")}'`).join(',')})`)}
+        `);
+        for (const r of partyRows.rows as Array<{ platform_id: string; display_name: string | null }>) {
+          put(r.platform_id, r.display_name ?? '', null);
+        }
+      } catch { /* last resort: the id itself */ }
+    }
+    for (const id of ids) if (!names.has(id)) names.set(id, { name: id, imageUrl: null });
   }
 
   const activity = rows.rows.map((r) => {
@@ -462,7 +497,11 @@ walletsRoute.get('/activity', requireAuth, async (c) => {
       status: row.status,
       pending: Number(row.pending_minor) > 0,
       counterparty: counterpartyId
-        ? { userId: counterpartyId, name: names.get(counterpartyId) ?? counterpartyId }
+        ? {
+            userId: counterpartyId,
+            name: names.get(counterpartyId)?.name ?? counterpartyId,
+            imageUrl: names.get(counterpartyId)?.imageUrl ?? null,
+          }
         : null,
       reference: row.idempotency_key,
       createdAt: Number(row.created_at),
@@ -745,7 +784,11 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
   // Clerk secret is configured (production), resolve the receiver's identity
   // first and refuse if it does not exist. Local dev has no secret, so the
   // permissive path keeps the offline suites working.
-  const hasDirectory = !!c.env.CLERK_SECRET_KEY;
+  // Production only: with AUTH_DEV_MODE the harness's users (test-alice,
+  // e2e-user, …) have no Clerk record by design, and refusing them would break
+  // every suite transfer. Production identities are all Clerk users.
+  const devModeIdentityCheck = c.env.AUTH_DEV_MODE === '1';
+  const hasDirectory = !!c.env.CLERK_SECRET_KEY && !devModeIdentityCheck;
   if (hasDirectory) {
     const chk = await fetch(
       `https://api.clerk.com/v1/users/${encodeURIComponent(receiverUserId)}`,
@@ -823,6 +866,24 @@ walletsRoute.post('/transfer', requireAuth, async (c) => {
     VALUES (${uuid()}, ${txId}, 'acknowledged', 'completed', 'wallet_transfer', ${idem},
             ${`wallet transfer ${body.amountMinor} minor units`}, ${now})
   `);
+
+  // Remember who the receiver is, by name. The feed resolves names from
+  // Clerk first, but a stored name keeps history readable if the directory is
+  // unreachable — and it is what the first-ever payment to a new person leaves
+  // behind. Never overwrites an existing name with a worse one.
+  if (body.receiver.name && receiverAccount) {
+    await db.execute(sql`
+      INSERT INTO miirra_pay.payment_parties
+        (id, kind, platform_id, display_name, scheme_name, identification, tb_account_id, active, created_at, updated_at)
+      VALUES (${uuid()}, 'person', ${receiverUserId}, ${body.receiver.name}, 'miirra', ${receiverUserId},
+              ${receiverAccount.toString()}, true, ${now}, ${now})
+      ON CONFLICT (kind, platform_id) DO UPDATE
+        SET display_name = EXCLUDED.display_name,
+            tb_account_id = EXCLUDED.tb_account_id,
+            updated_at = EXCLUDED.updated_at
+        WHERE payment_parties.display_name IS NULL OR payment_parties.display_name = ''
+    `);
+  }
 
   // Mirror the movement into the per-account Neon table (queryable history).
   await recordWalletTx(db, {

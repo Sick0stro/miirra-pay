@@ -51,7 +51,7 @@ export interface Activity {
   feeMinor: number;
   status: string;
   pending: boolean;
-  counterparty: { userId: string; name: string } | null;
+  counterparty: { userId: string; name: string; imageUrl?: string | null } | null;
   reference: string;
   createdAt: number;
 }
@@ -59,6 +59,8 @@ export interface Contact {
   userId: string;
   name: string;
   handle: string;
+  /** Clerk profile photo, when we know it. */
+  imageUrl?: string | null;
 }
 
 // ── API client ───────────────────────────────────────────────────────────────
@@ -163,7 +165,7 @@ export const api = {
     req<{ id?: string; sessionId?: string; diditSessionId?: string; url?: string; status?: string }>('POST', '/api/verifications/didit/session', p),
   transfer: (p: {
     idempotencyKey: string;
-    receiver: { userId?: string; raw?: string };
+    receiver: { userId?: string; raw?: string; name?: string; imageUrl?: string | null };
     amountMinor: number;
     note?: string;
     /** One-payment step-up proof from the PIN screen (server-validated). */
