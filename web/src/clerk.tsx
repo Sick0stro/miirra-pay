@@ -19,29 +19,13 @@ export function clerkConfigured(): boolean {
  * "Don't have an account? Sign up" footer), so our copy only duplicated it.
  */
 
-// Premium Miirra-purple Clerk theme.
+// Clerk renders its own (light) card, so the only thing worth supplying is the
+// brand accent: its primary button then matches the app's blue. The old
+// `elements` block styled a dark glass card that Clerk v6 never renders — it
+// claimed white-on-transparent text on a surface that is actually white, so it
+// was removed rather than left to mislead.
 const appearance = {
-  variables: { colorPrimary: '#6d5efc' },
-  elements: {
-    rootBox: 'mx-auto w-full',
-    card: 'bg-white/10 backdrop-blur-xl border border-white/25 rounded-[24px] text-white shadow-2xl',
-    headerTitle: 'text-white text-[22px] font-bold',
-    headerSubtitle: 'text-white/70',
-    formFieldLabel: 'text-white/80',
-    formFieldInput: 'bg-white/10 border-white/30 text-white rounded-xl min-h-[44px]',
-    formButtonPrimary: 'bg-white text-[#4f46e5] rounded-full font-bold min-h-[44px]',
-    socialButtonsBlockButton: 'bg-white/10 border-white/25 text-white rounded-full min-h-[44px]',
-    footer: 'bg-transparent',
-    footerAction: 'text-white/80',
-    footerActionText: 'text-white/70',
-    dividerLine: 'bg-white/20',
-    dividerText: 'text-white/60',
-    formFieldSuccessText: 'text-emerald-200',
-    formFieldErrorText: 'text-red-200',
-    alertText: 'text-red-200',
-    identityPreviewText: 'text-white/80',
-    formFieldInputShowPasswordButton: 'text-white/70',
-  },
+  variables: { colorPrimary: '#2D62EC' },
 } as any;
 
 export function ClerkGate() {
@@ -147,7 +131,7 @@ function ClerkInner() {
       <div className="auth-inner">
         <SignIn key={attemptKey} routing="hash" appearance={appearance} fallbackRedirectUrl="/" />
         {recovered && (
-          <p role="status" className="mt-4 text-center text-[12px] font-semibold text-white/80">
+          <p role="status" className="mt-4 text-center text-[12px] font-semibold text-ink2">
             {ar ? 'أُعيدت محاولة تسجيل الدخول — أدخل رقمك من جديد.' : 'Sign-in restarted — please re-enter your number.'}
           </p>
         )}

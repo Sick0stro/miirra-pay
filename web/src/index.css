@@ -100,10 +100,13 @@ input, select, button, textarea { font-family: var(--font-sans); }
   .grad-review { background: linear-gradient(180deg, #2D62EC 0%, #588FF2 45%, #8DBBFA 100%); }
   /* Receipt header. */
   .grad-receipt { background: radial-gradient(130% 45% at 50% 0%, #3E6B5C 0%, #1C2E29 45%, #111516 100%); }
-  /* Sign-in / sign-up (the only other full-bleed gradient). */
+  /* Sign-in / sign-up. Clerk's own card carries the entire UI — its brand,
+     headings and footer — so there is nothing of ours left to frame. A coloured
+     field behind it only competed with that card, so the backdrop is the app's
+     own canvas: the entry point looks like the product the user is entering. */
   .auth-screen{
-    position:fixed; inset:0; z-index:60; overflow-y:auto; color:#fff;
-    background: radial-gradient(120% 80% at 50% 0%, #2D62EC 0%, #16255C 46%, #0A0A0D 100%);
+    position:fixed; inset:0; z-index:60; overflow-y:auto; color:var(--color-ink);
+    background: var(--color-canvas);
     display:flex; align-items:flex-start; justify-content:center;
     padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
   }
