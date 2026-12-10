@@ -39,7 +39,7 @@ export function ActivityScreen() {
       const age = Math.floor((today - startOfDay(a.createdAt)) / dayMs);
       const key = age <= 0 ? (ar ? 'اليوم' : 'Today')
         : age === 1 ? (ar ? 'أمس' : 'Yesterday')
-        : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY' : 'en-GB', { day: 'numeric', month: 'short' });
+        : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
       const list = buckets.get(key) ?? [];
       list.push(a);
       buckets.set(key, list);
@@ -177,7 +177,7 @@ export function CardHome() {
       const age = Math.floor((today - startOfDay(a.createdAt)) / dayMs);
       const key = age <= 0 ? (ar ? 'اليوم' : 'Today')
         : age === 1 ? (ar ? 'أمس' : 'Yesterday')
-        : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY' : 'en-GB', { day: 'numeric', month: 'short' });
+        : new Date(a.createdAt).toLocaleDateString(ar ? 'ar-LY-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
       const list = buckets.get(key) ?? [];
       list.push(a);
       buckets.set(key, list);
@@ -1292,9 +1292,10 @@ function parseIban(text: string): string | null {
   return m ? m[0].replace(/ /g, '') : null;
 }
 /**
- * Exact local timestamp for a transaction record: hour, minute, second and the
- * date. "5m ago" is fine for a sub-line, but a money-movement record has to be
- * precise enough to reconcile against a bank or ledger statement.
+ * Exact local timestamp for a transaction record: hour, minute, second, the
+ * date AND the year. "5m ago" is fine for a sub-line, but a money-movement
+ * record has to be precise enough to reconcile against a bank or ledger
+ * statement years later — so the year is always shown, never implied.
  *
  * Digits stay Latin in both languages (the money figures are Latin too), so a
  * timestamp is always unambiguous.
@@ -1305,11 +1306,7 @@ function exactStamp(ms: number, ar = false): string {
   const time = d.toLocaleTimeString(loc, {
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
   });
-  // The year is only worth showing when it is not the current one.
-  const now = new Date();
-  const date = d.toLocaleDateString(loc, d.getFullYear() === now.getFullYear()
-    ? { day: '2-digit', month: 'short' }
-    : { day: '2-digit', month: 'short', year: 'numeric' });
+  const date = d.toLocaleDateString(loc, { day: '2-digit', month: 'short', year: 'numeric' });
   return time + ' · ' + date;
 }
 /** Relative time, localized. Arabic uses the short Arabic unit words. */
