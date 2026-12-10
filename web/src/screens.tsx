@@ -199,27 +199,38 @@ export function CardHome() {
   return (
     <div className="min-h-full bg-canvas">
       {offline && <OfflineBanner lang={lang} />}
+      {/* ── Home header: the person, a greeting, and the QR action ─────────── */}
+      {/* Who you are and the fastest way to get paid sit on the light canvas;
+          the dark card below is reserved for the number itself. */}
+      <div className="mx-4 mt-[calc(6px+env(safe-area-inset-top))] flex items-center gap-3">
+        <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'}
+          className="-m-1 flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-full p-1 active:scale-95 transition">
+          <VerifiedAvatar name={userName} imageUrl={userImageUrl} verified={!!balance?.kyc?.verified} size={40} />
+          <span className="min-w-0">
+            <span className="block truncate text-[15px] font-extrabold leading-tight text-ink">{userName}</span>
+            <span className="mt-0.5 block truncate text-[12px] font-medium text-ink2">{greeting(ar)}</span>
+          </span>
+          {!!balance?.kyc?.verified && (
+            <span className="rounded-full bg-success/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-success">
+              {ar ? 'موثّق' : 'Verified'}
+            </span>
+          )}
+        </button>
+        <button onClick={() => go('scanQr')} aria-label={ar ? 'رمز QR' : 'QR code'}
+          className="grid h-11 w-11 flex-shrink-0 place-items-center rounded-full border border-line bg-white text-ink shadow-[0_3px_10px_rgba(0,0,0,.05)] active:scale-95 transition">
+          <Icon name="qr" className="h-5 w-5" />
+        </button>
+      </div>
       {/* ── Immersive balance card (dark, floating) ────────────────────────── */}
-      <div className="bal-card mx-4 mt-[calc(6px+env(safe-area-inset-top))] px-5 pb-5 pt-5">
-        <div className="flex items-center justify-between">
-          <button onClick={() => go('account')} aria-label={ar ? 'الحساب' : 'Account'}
-            className="-m-1 flex min-h-[44px] min-w-0 items-center gap-2.5 rounded-full p-1 active:scale-95 transition">
-            <VerifiedAvatar name={userName} imageUrl={userImageUrl} verified={!!balance?.kyc?.verified} size={36} />
-            <span className="truncate text-[14.5px] font-bold text-white/95">{userName}</span>
-            {!!balance?.kyc?.verified && (
-              <span className="rounded-full bg-success/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-success">
-                {ar ? 'موثّق' : 'Verified'}
-              </span>
-            )}
-          </button>
-        </div>
-        <div className="pt-4 text-center">
-          <div className="text-[13px] font-medium text-white/70">{t('available')}</div>
+      {/* Just the number and its weekly direction: the "Available" caption and
+          the "Secure ledger" badge both competed with the amount for nothing. */}
+      <div className="bal-card mx-4 mt-3 px-5 pb-6 pt-7">
+        <div className="text-center">
           {loading && !balance
-            ? <div className="skeleton-dark mx-auto mt-2 h-[46px] w-2/5" />
-            : <Money minor={avail} className="mt-2 block px-2 text-[34px] font-extrabold leading-none tracking-tight text-white sm:px-4 sm:text-[42px]" />}
+            ? <div className="skeleton-dark mx-auto h-[46px] w-2/5" />
+            : <Money minor={avail} className="block px-2 text-[34px] font-extrabold leading-none tracking-tight text-white sm:px-4 sm:text-[42px]" />}
           {/* Weekly change — words AND an icon, never colour alone. */}
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-bold text-white">
+          <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-bold text-white">
             <Icon name={week.net > 0 ? 'up' : week.net < 0 ? 'down' : 'activity'} className="h-3.5 w-3.5" />
             {week.net === 0
               ? (ar ? `لا تغيير هذا الأسبوع · ${week.count} حركة` : `No change this week · ${week.count} moves`)
@@ -230,11 +241,6 @@ export function CardHome() {
           {!!balance?.pendingMinor && (
             <div className="mt-2 text-[12.5px] text-white/70">{t('pending')}:{' '}
               <span className="money">{fmtMinor(balance.pendingMinor)} LYD</span>
-            </div>
-          )}
-          {balance?.source === 'tigerbeetle' && (
-            <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold text-white">
-              <Icon name="lock" className="h-3 w-3" /> {ar ? 'دفتر آمن' : 'Secure ledger'}
             </div>
           )}
         </div>
@@ -1308,6 +1314,17 @@ function exactStamp(ms: number, ar = false): string {
   });
   const date = d.toLocaleDateString(loc, { day: '2-digit', month: 'short', year: 'numeric' });
   return time + ' · ' + date;
+}
+/**
+ * A time-of-day greeting for the home header. It is the one piece of warmth a
+ * wallet's first screen can carry, so it follows the clock rather than being a
+ * fixed string.
+ */
+function greeting(ar: boolean): string {
+  const h = new Date().getHours();
+  if (h < 12) return ar ? 'صباح الخير' : 'Good morning';
+  if (h < 17) return ar ? 'نهاراً سعيداً' : 'Good afternoon';
+  return ar ? 'مساء الخير' : 'Good evening';
 }
 /** Relative time, localized. Arabic uses the short Arabic unit words. */
 function timeAgo(ms: number, ar = false): string {
