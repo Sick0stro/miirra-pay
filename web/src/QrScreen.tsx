@@ -112,10 +112,12 @@ async function decodeFromFile(file: File): Promise<string | null> {
 }
 
 export function ScanQr() {
-  const { lang, go, setDraftAmountMinor, setScannedRecipient, showToast, initiatePayment, userName, userId, userUsername, draftAmountMinor } = useApp();
+  const { lang, go, setDraftAmountMinor, setScannedRecipient, showToast, initiatePayment, userName, userId, userUsername, draftAmountMinor, qrIntent } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
-  const [mode, setMode] = useState<'scan' | 'my'>('scan');
+  // What the caller asked for. The home header asks for 'my' so tapping it never
+  // prompts for the camera; anything that says "scan" asks for the camera.
+  const [mode, setMode] = useState<'scan' | 'my'>(qrIntent === 'my' ? 'my' : 'scan');
   const [state, setState] = useState<ScanState>('idle');
   const [torch, setTorch] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);

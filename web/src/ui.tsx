@@ -5,6 +5,7 @@ import { fmtMinor, type Lang } from './lib';
 export function Icon({ name, className = 'w-6 h-6' }: { name: string; className?: string }) {
   const p: Record<string, React.ReactNode> = {
     card: <><rect x="2.5" y="5" width="19" height="14" rx="3" /><path d="M2.5 10h19" /></>,
+    home: <><path d="M3 11l9-8 9 8" /><path d="M5.5 10.5V20h13V10.5" /><path d="M10 20v-5h4v5" /></>,
     activity: <path d="M3 12h4l3 8 4-16 3 8h4" />,
     plus: <path d="M12 5v14M5 12h14" />,
     up: <path d="M12 19V5M5 12l7-7 7 7" />,
@@ -336,15 +337,15 @@ export function TopBar({ title, right }: { title?: string; right?: React.ReactNo
 /** A floating dark pill. The app shell is light, so a dark dock grounds it and
  *  keeps the Pay action the brightest thing at the bottom of the screen. */
 export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: any) => void; lang: Lang; onPay: () => void }) {
-  const t = (k: string) => (lang === 'ar' ? ({ card: 'البطاقة', pay: 'ادفع', activity: 'النشاط' } as any)[k] : ({ card: 'Card', pay: 'Pay', activity: 'Activity' } as any)[k]);
+  const t = (k: string) => (lang === 'ar' ? ({ home: 'الرئيسية', pay: 'ادفع', activity: 'النشاط' } as any)[k] : ({ home: 'Home', pay: 'Pay', activity: 'Activity' } as any)[k]);
   return (
     // No background mask: the dock is a floating pill, so it floats. A fade
     // mask painted a light band across the bottom of every screen.
     <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[460px] items-center justify-center px-4 pb-[calc(18px+env(safe-area-inset-bottom))] pt-3">
       <div className="home-dock">
-        <DockBtn active={tab === 'card'} onClick={() => setTab('card')} icon="card" label={t('card')} />
+        <DockBtn active={tab === 'card'} onClick={() => setTab('card')} icon="home" label={t('home')} />
         <button onClick={onPay} aria-label={t('pay')}
-          className="dock-fab grid place-items-center rounded-full grad-blue text-white shadow-[0_6px_16px_rgba(45,98,236,.45)] active:scale-95 transition">
+          className={`dock-fab grid place-items-center rounded-full grad-blue text-white shadow-[0_6px_16px_rgba(45,98,236,.45)] active:scale-95 transition ${tab === 'pay' ? 'ring-2 ring-white/80' : ''}`}>
           <Icon name="send" className="w-6 h-6" />
         </button>
         <DockBtn active={tab === 'activity'} onClick={() => setTab('activity')} icon="activity" label={t('activity')} />
@@ -352,9 +353,12 @@ export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: 
     </nav>
   );
 }
+/** A dock item. The active page carries a filled pill, so where you are is
+ *  visible at a glance rather than inferred from a slightly brighter icon. */
 function DockBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: string; label: string }) {
   return (
-    <button onClick={onClick} className={`flex w-16 min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${active ? 'text-white' : 'text-ondark3'}`}>
+    <button onClick={onClick} aria-current={active ? 'page' : undefined}
+      className={`flex w-16 min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${active ? 'bg-white/15 text-white' : 'text-ondark3'}`}>
       <Icon name={icon} className="w-5 h-5" />
       <span>{label}</span>
     </button>

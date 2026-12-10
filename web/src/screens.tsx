@@ -155,7 +155,7 @@ function shareReceipt(f: { amountMinor: number; recipient: any; txId?: string } 
   showToast(t('copied'));
 }
 export function CardHome() {
-  const { lang, balance, activity, loading, error, refresh, go, setTab, userName, userImageUrl, demo, openReceipt } = useApp();
+  const { lang, balance, activity, loading, error, refresh, go, setTab, openQr, userName, userImageUrl, demo, openReceipt } = useApp();
   const t = makeT(lang);
   const ar = lang === 'ar';
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -216,7 +216,7 @@ export function CardHome() {
             </span>
           )}
         </button>
-        <button onClick={() => go('scanQr')} aria-label={ar ? 'رمز QR' : 'QR code'}
+        <button onClick={() => openQr('my')} aria-label={ar ? 'رمز QR' : 'QR code'}
           className="grid h-11 w-11 flex-shrink-0 place-items-center rounded-full border border-line bg-white text-ink shadow-[0_3px_10px_rgba(0,0,0,.05)] active:scale-95 transition">
           <Icon name="qr" className="h-5 w-5" />
         </button>

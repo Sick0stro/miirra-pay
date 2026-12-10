@@ -10,6 +10,28 @@ export type Route =
   | 'scanQr' | 'recipient' | 'review' | 'biometric' | 'confirm'
   | 'receipt' | 'checkout' | 'withdraw' | 'request' | 'verify' | 'account' | 'activity' | 'pin' | 'payWith';
 
+/** Where the user is, so a refresh returns them there. */
+const TAB_KEY = 'mp_tab';
+const ROUTE_KEY = 'mp_route';
+/**
+ * Routes a refresh may restore. Two groups are deliberately absent:
+ *
+ *  - The money-flow screens (review / pin / biometric / confirm / receipt /
+ *    payWith / checkout): their state lives in the Flow object, which is not
+ *    persisted, so restoring one would show a half-built payment with no
+ *    recipient. They always start fresh.
+ *  - The camera screens (scanQr / scanIban): restoring them on load would
+ *    prompt for the camera before the user has asked for anything, and the
+ *    scan result is lost anyway. They start on the safe screen.
+ *
+ * Everything else (Home and its tab, top-up, withdraw, recipient, request,
+ * verification, account) is safe to return to.
+ */
+const RESTORABLE_ROUTES = new Set<string>([
+  'home', 'topup', 'manageCard', 'recipient',
+  'withdraw', 'request', 'verify', 'account', 'activity',
+]);
+
 export type FlowStep = 'idle' | 'review' | 'pin' | 'biometric' | 'settling' | 'done';
 export interface Flow {
   step: FlowStep;
@@ -89,6 +111,10 @@ interface AppState {
 
   /** Recipient captured from a scanned Miirra QR (real handoff between users). */
   scannedRecipient: { userId: string; name: string; imageUrl?: string | null } | null;
+  /** Which mode the QR screen opens in: 'scan' (camera) or 'my' (my own code). */
+  qrIntent: 'scan' | 'my';
+  /** Open the QR screen in a specific mode — the home header asks for 'my'. */
+  openQr: (mode: 'scan' | 'my') => void;
   setScannedRecipient: (r: { userId: string; name: string } | null) => void;
 
   userName: string;
@@ -123,8 +149,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [rails, setRails] = useState<Rail[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('pay');
-  const [route, setRoute] = useState<Route>('home');
+  // Where the user is, restored from storage so a refresh returns them to the
+  // same place. A FRESH entry (nothing stored, or a value we don't recognise)
+  // lands on Home — the app used to open on the Pay keypad, which is the wrong
+  // first impression for a wallet.
+  const [tab, setTab] = useState<Tab>(() => {
+    const v = localStorage.getItem(TAB_KEY);
+    return v === 'card' || v === 'pay' || v === 'activity' ? v : 'card';
+  });
+  const [route, setRoute] = useState<Route>(() => {
+    const v = localStorage.getItem(ROUTE_KEY);
+    return v && RESTORABLE_ROUTES.has(v) ? (v as Route) : 'home';
+  });
   const [cardTier, setCardTier] = useState<'standard' | 'plus' | 'max'>('standard');
   const [frozen, setFrozen] = useState(false);
   const [linkedIban, setLinkedIbanState] = useState<string | null>(localStorage.getItem('mp_linked_iban'));
@@ -133,6 +169,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [draftAmountMinor, setDraftAmountMinor] = useState(0);
   const [scannedRecipient, setScannedRecipient] = useState<{ userId: string; name: string; imageUrl?: string | null } | null>(null);
+  const [qrIntent, setQrIntent] = useState<'scan' | 'my'>('scan');
   // Empty until a real profile resolves; the UI shows a skeleton instead of a
   // placeholder name so a generic 'Miirra user' can never be mistaken for real.
   const [userName, setUserName] = useState('');
@@ -212,6 +249,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; };
   }, [authed, userId]);
 
+  // routeRef mirrors `route` so the navigation helpers below never close over a
+  // stale value (they are called from event handlers deep in a screen).
+  const routeRef = useRef<Route>(route);
+  useEffect(() => { routeRef.current = route; }, [route]);
+  // Browser history is the single source of truth for "back": every forward
+  // navigation pushes an entry, and popstate (the browser's back, or ours)
+  // reads it. One mechanism means the in-app "<" and the browser's back button
+  // can never disagree.
+  useEffect(() => {
+    if (!window.history.state || (window.history.state as any).mpRoute === undefined) {
+      window.history.replaceState({ mpRoute: routeRef.current }, '');
+    }
+    const onPop = (e: PopStateEvent) => {
+      const r = (e.state as { mpRoute?: Route } | null)?.mpRoute;
+      const next = r && RESTORABLE_ROUTES.has(r) ? r : 'home';
+      if (next === 'keypad') { setTab('pay'); routeRef.current = 'home'; setRoute('home'); return; }
+      routeRef.current = next;
+      setRoute(next);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  // Persist the position on every change (cheap, and a refresh then feels like
+  // nothing happened).
+  useEffect(() => {
+    try { localStorage.setItem(TAB_KEY, tab); localStorage.setItem(ROUTE_KEY, route); } catch { /* private mode */ }
+  }, [tab, route]);
+
   const setIdentity = useCallback((id: { name: string; username?: string | null; imageUrl?: string | null; phone?: string | null }) => {
     if (id.name && id.name !== 'Miirra user') { setUserName(id.name); }
     if (id.username !== undefined) setUserUsername(id.username ?? null);
@@ -236,10 +301,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // has no 'keypad' case it silently rendered CardHome instead, which is how a
   // QR scan (or picking a recipient) looked like it worked and never paid.
   const go = (r: Route) => {
-    if (r === 'keypad') { setTab('pay'); setRoute('home'); return; }
+    if (r === 'keypad') { setTab('pay'); routeRef.current = 'home'; setRoute('home'); return; }
+    if (r === routeRef.current) return;
+    routeRef.current = r;
     setRoute(r);
+    // Remember this screen so Back has somewhere to go.
+    try { window.history.pushState({ mpRoute: r }, ''); } catch { /* no history */ }
   };
-  const back = () => setRoute((r) => (r === 'home' ? r : 'home'));
+  /** Back means the previous screen — not "jump home". */
+  const back = () => {
+    if (window.history.length > 1) { window.history.back(); return; }
+    setTab('card');
+    routeRef.current = 'home';
+    setRoute('home');
+  };
 
   const setLinkedIban = (iban: string | null) => {
     setLinkedIbanState(iban);
@@ -340,6 +415,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [settle]);
 
   const cancelFlow = useCallback(() => { setFlow(EMPTY_FLOW); setRoute('home'); }, []);
+  const openQr = useCallback((mode: 'scan' | 'my') => {
+    setQrIntent(mode);
+    routeRef.current = 'scanQr';
+    setRoute('scanQr');
+    try { window.history.pushState({ mpRoute: 'scanQr' }, ''); } catch { /* no history */ }
+  }, []);
   const openReceipt = useCallback((f: Flow | null) => { if (f) setLastReceipt(f); setRoute('receipt'); }, []);
 
   const value = useMemo<AppState>(() => ({
@@ -348,11 +429,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tab, setTab, route, go, back,
     cardTier, setCardTier, frozen, setFrozen,
     linkedIban, setLinkedIban,
-    flow, setFlow, initiatePayment, completeSwipe, confirmBiometric, confirmPin, cancelFlow, lastReceipt, openReceipt,
+    flow, setFlow, initiatePayment, completeSwipe, confirmBiometric, confirmPin, cancelFlow, openQr, lastReceipt, openReceipt,
     toast, showToast,
     draftAmountMinor, setDraftAmountMinor,
     userName, userImageUrl, userPhone, userUsername, userHasPassword, userHasTwoFactor, userId, demo,
       scannedRecipient, setScannedRecipient,
+    qrIntent,
   }), [lang, authed, balance, activity, rails, loading, error, tab, route, cardTier, frozen, linkedIban, flow, setFlow, lastReceipt, toast, draftAmountMinor, userName, userImageUrl, userPhone, userUsername, userHasPassword, userHasTwoFactor, userId, demo, setIdentity, scannedRecipient]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
