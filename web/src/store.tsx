@@ -20,6 +20,8 @@ export interface Flow {
   /** Idempotency key minted when the flow starts, so the step-up token the PIN
    *  screen mints is bound to the same key the transfer will use. */
   idempotencyKey?: string;
+  /** When this payment settled (ms), so a receipt can print the exact time. */
+  createdAt?: number;
   /** One-payment step-up proof from the PIN screen (server-validated). */
   stepUpToken?: string;
   /** Which rail funds this payment (the Pay-with selector). */
@@ -289,8 +291,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         txId = r.id;
       }
-      setFlow({ ...f, step: 'done', txId });
-      setLastReceipt({ ...f, step: 'done', txId });
+      const settledAt = Date.now();
+      setFlow({ ...f, step: 'done', txId, createdAt: settledAt });
+      setLastReceipt({ ...f, step: 'done', txId, createdAt: settledAt });
       setRoute('confirm');
       // The draft has done its job (it carried the amount across the keypad ->
       // recipient -> keypad hops); clear it so the next send starts empty.

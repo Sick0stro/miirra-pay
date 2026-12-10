@@ -88,7 +88,7 @@ export function ActivityScreen() {
               <div className="mb-2 px-1 text-[12px] font-bold text-ink2">{dayLabel}</div>
               <div className="flex flex-col gap-2">{items.map((a) => (
                 <ActivityRow key={a.id} a={a} lang={lang}
-                  onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference, userId: a.counterparty?.userId, imageUrl: a.counterparty?.imageUrl ?? null }, note: '', source: 'keypad' })} />
+                  onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, createdAt: a.createdAt, recipient: { name: a.counterparty?.name || a.reference, userId: a.counterparty?.userId, imageUrl: a.counterparty?.imageUrl ?? null }, note: '', source: 'keypad' })} />
               ))}</div>
             </section>
           ))}
@@ -303,7 +303,7 @@ export function CardHome() {
                 <div className="mb-3 px-1 text-[12px] font-bold text-ink2">{dayLabel}</div>
                 <div className="flex flex-col gap-3">{items.map((a) => (
                   <ActivityRow key={a.id} a={a} lang={lang}
-                    onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, recipient: { name: a.counterparty?.name || a.reference, userId: a.counterparty?.userId, imageUrl: a.counterparty?.imageUrl ?? null }, note: '', source: 'keypad' })} />
+                    onClick={() => openReceipt({ step: 'done', amountMinor: a.amountMinor, createdAt: a.createdAt, recipient: { name: a.counterparty?.name || a.reference, userId: a.counterparty?.userId, imageUrl: a.counterparty?.imageUrl ?? null }, note: '', source: 'keypad' })} />
                 ))}</div>
               </section>
             ))}
@@ -878,8 +878,8 @@ export function ActivityRow({ a, lang, onClick }: { a: Activity; lang: 'en' | 'a
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-bold leading-tight text-ink">{who}</span>
         <span className="mt-1.5 flex items-center gap-1.5">
-          <span className="rounded-md bg-canvas px-1.5 py-[3px] text-[10px] font-bold uppercase tracking-wide text-ink2">{label}</span>
-          <span className="text-[11px] font-medium text-ink3">{timeAgo(a.createdAt, ar)}</span>
+          <span className="shrink-0 rounded-md bg-canvas px-1.5 py-[3px] text-[10px] font-bold uppercase tracking-wide text-ink2">{label}</span>
+          <span className="whitespace-nowrap text-[11px] font-medium tabular-nums text-ink3" dir="ltr">{exactStamp(a.createdAt, ar)}</span>
         </span>
       </span>
       <span className="flex w-[104px] flex-shrink-0 flex-col items-end gap-1.5">
@@ -904,6 +904,7 @@ export function Receipt() {
     [t('fee'), '0.00 LYD'],
     [t('total'), fmtMinor(lastReceipt?.amountMinor ?? 0) + ' LYD'],
     [ar ? 'المستلم' : 'Recipient', r?.name || '—'],
+    [ar ? 'التاريخ والوقت' : 'Date & time', lastReceipt?.createdAt ? exactStamp(lastReceipt.createdAt, ar) : '—'],
     [t('status'), lastReceipt?.step === 'done' ? (ar ? 'مكتملة' : 'Completed') : (ar ? 'قيد التنفيذ' : 'Pending')],
   ];
 
@@ -914,6 +915,7 @@ export function Receipt() {
       { text: ar ? 'إيصال' : 'Receipt', size: 11, gap: 2 },
       { text: amount, size: 22, bold: true, gap: 20 },
       { text: r?.name || '—', size: 11, gap: 4 },
+      ...(lastReceipt?.createdAt ? [{ text: exactStamp(lastReceipt.createdAt, ar), size: 11, gap: 4 }] : []),
       ...(lastReceipt?.txId ? [{ text: lastReceipt.txId, size: 8, gap: 12 }] : []),
       { text: ar ? 'التفاصيل' : 'Transaction details', size: 12, bold: true, gap: 24 },
       ...rows.map(([k, v]) => ({ text: k + ': ' + v, size: 10, gap: 9 })),
@@ -1288,6 +1290,27 @@ function parseIban(text: string): string | null {
   const clean = text.toUpperCase().replace(/[^A-Z0-9 ]/g, ' ');
   const m = clean.match(/LY\d{2}(?: ?[A-Z0-9]{4}){2,}(?: ?[A-Z0-9]{1,4})?/);
   return m ? m[0].replace(/ /g, '') : null;
+}
+/**
+ * Exact local timestamp for a transaction record: hour, minute, second and the
+ * date. "5m ago" is fine for a sub-line, but a money-movement record has to be
+ * precise enough to reconcile against a bank or ledger statement.
+ *
+ * Digits stay Latin in both languages (the money figures are Latin too), so a
+ * timestamp is always unambiguous.
+ */
+function exactStamp(ms: number, ar = false): string {
+  const d = new Date(ms);
+  const loc = ar ? 'ar-LY-u-nu-latn' : 'en-GB';
+  const time = d.toLocaleTimeString(loc, {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+  // The year is only worth showing when it is not the current one.
+  const now = new Date();
+  const date = d.toLocaleDateString(loc, d.getFullYear() === now.getFullYear()
+    ? { day: '2-digit', month: 'short' }
+    : { day: '2-digit', month: 'short', year: 'numeric' });
+  return time + ' · ' + date;
 }
 /** Relative time, localized. Arabic uses the short Arabic unit words. */
 function timeAgo(ms: number, ar = false): string {
