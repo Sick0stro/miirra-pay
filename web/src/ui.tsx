@@ -333,9 +333,9 @@ export function TopBar({ title, right }: { title?: string; right?: React.ReactNo
   );
 }
 
-// ── Bottom dock (3 tabs + centre Pay) ─────────────────────────────────────────
-/** A floating dark pill. The app shell is light, so a dark dock grounds it and
- *  keeps the Pay action the brightest thing at the bottom of the screen. */
+// ── Bottom dock (Home / Pay / Activity, all equal buttons) ─────────────────────
+/** A floating dark pill. The app shell is light, so a dark dock grounds it,
+ *  and every item (Home / Pay / Activity) shares the same style. */
 export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: any) => void; lang: Lang; onPay: () => void }) {
   const t = (k: string) => (lang === 'ar' ? ({ home: 'الرئيسية', pay: 'ادفع', activity: 'النشاط' } as any)[k] : ({ home: 'Home', pay: 'Pay', activity: 'Activity' } as any)[k]);
   return (
@@ -344,10 +344,7 @@ export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: 
     <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[460px] items-center justify-center px-4 pb-[calc(18px+env(safe-area-inset-bottom))] pt-3">
       <div className="home-dock">
         <DockBtn active={tab === 'card'} onClick={() => setTab('card')} icon="home" label={t('home')} />
-        <button onClick={onPay} aria-label={t('pay')}
-          className={`dock-fab grid place-items-center rounded-full grad-blue text-white shadow-[0_6px_16px_rgba(45,98,236,.45)] active:scale-95 transition ${tab === 'pay' ? 'ring-2 ring-white/80' : ''}`}>
-          <Icon name="send" className="w-6 h-6" />
-        </button>
+        <DockBtn active={tab === 'pay'} onClick={onPay} icon="send" label={t('pay')} />
         <DockBtn active={tab === 'activity'} onClick={() => setTab('activity')} icon="activity" label={t('activity')} />
       </div>
     </nav>
@@ -357,7 +354,7 @@ export function TabBar({ tab, setTab, lang, onPay }: { tab: string; setTab: (t: 
  *  visible at a glance rather than inferred from a slightly brighter icon. */
 function DockBtn({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: string; label: string }) {
   return (
-    <button onClick={onClick} aria-current={active ? 'page' : undefined}
+    <button onClick={onClick} aria-label={label} aria-current={active ? 'page' : undefined}
       className={`flex w-16 min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold transition ${active ? 'bg-white/15 text-white' : 'text-ondark3'}`}>
       <Icon name={icon} className="w-5 h-5" />
       <span>{label}</span>

@@ -85,7 +85,7 @@ fallback on `brandtint`), ContactTile (the horizontal recents strip), ActionTile
 (the Home 4-up), SegPill, StatusPill, EmptyState (icon+title+action),
 Skeleton (light + `skeleton-dark`), ErrorState (copy+retry), OfflineBanner,
 SlideToPay (dark pill + gradient handle), PinPad (circular), BiometricModal
-(dark), TabBar (floating dark dock with a centre Pay FAB).
+(dark), TabBar (floating dark dock; Home / Pay / Activity all share the same button style).
 
 ## States (every data screen)
 

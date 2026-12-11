@@ -172,9 +172,7 @@ input, select, button, textarea { font-family: var(--font-sans); }
 .home-dock{ position:absolute; bottom:18px; left:50%; transform:translateX(-50%);
   background:#14151A; border-radius:30px; padding:6px 10px; display:flex; align-items:center;
   gap:6px; box-shadow:0 12px 30px rgba(0,0,0,.35); z-index:20; }
-/* The centre Pay FAB is 56px against the dock's 42px tabs, so the row is
-   vertically centred on the FAB and the tabs get compensated margin. */
-.home-dock > .dock-fab{ height:52px; width:52px; }
+
 .dock-btn{ width:42px; height:42px; border-radius:50%; border:none; background:transparent;
   color:var(--color-ondark3); display:flex; align-items:center; justify-content:center; cursor:pointer; }
 .dock-btn.active{ background:#262832; color:#fff; }
